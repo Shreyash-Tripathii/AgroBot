@@ -54,17 +54,24 @@ void EmraPlanner::configure(
 
   p.seed.timeout_s = param<double>(node, n + "seed_timeout", 1.0);
   p.seed.w_prox = param<double>(node, n + "seed_clearance_weight", 4.0);
+  p.seed.w_voronoi = param<double>(node, n + "seed_voronoi_weight", 4.0);
+  p.base_from_chain = param<bool>(node, n + "base_from_chain", true);
+  p.voronoi_max_dist = param<double>(node, n + "voronoi_max_dist", 1.0);
+  p.voronoi_alpha = param<double>(node, n + "voronoi_alpha", 0.3);
 
   p.cost.w_len = param<double>(node, n + "w_length", 1.0);
-  p.cost.w_smooth = param<double>(node, n + "w_smoothness", 0.1);
+  p.cost.w_smooth = param<double>(node, n + "w_smoothness", 0.5);
+  p.cost.w_voronoi = param<double>(node, n + "w_voronoi", 2.0);
+  p.cost.w_curv = param<double>(node, n + "w_curvature", 1.0);
+  p.cost.max_curvature = param<double>(node, n + "max_curvature", 2.0);
   p.cost.w_clear = param<double>(node, n + "w_clearance", 0.5);
   p.cost.w_cost = param<double>(node, n + "w_cost", 0.2);
   p.cost.desired_extra = param<double>(node, n + "desired_extra_clearance", 0.25);
   p.cost.opt_margin = param<double>(node, n + "optimizer_margin", 0.03);
 
   p.emra.pop_size = static_cast<int>(param<int>(node, n + "population_size", 30));
-  p.emra.max_iterations = static_cast<int>(param<int>(node, n + "max_iterations", 150));
-  p.emra.stall_iterations = static_cast<int>(param<int>(node, n + "stall_iterations", 40));
+  p.emra.max_iterations = static_cast<int>(param<int>(node, n + "max_iterations", 400));
+  p.emra.stall_iterations = static_cast<int>(param<int>(node, n + "stall_iterations", 120));
   p.emra.max_time_s = param<double>(node, n + "max_planning_time", 1.0);
   p.emra.adaptive_iterations = param<bool>(node, n + "adaptive_iterations", true);
   p.emra.num_threads = static_cast<int>(param<int>(node, n + "num_threads", 2));
@@ -75,8 +82,10 @@ void EmraPlanner::configure(
   seed_pub_ = node->create_publisher<nav_msgs::msg::Path>(name + "/emra_seed", 1);
   stats_pub_ = node->create_publisher<std_msgs::msg::String>(name + "/emra_stats", 1);
   RCLCPP_INFO(
-    logger_, "EMRA planner '%s' configured (safe_radius=%.2f m, pop=%d, T_max=%d, budget=%.2f s, threads=%d)",
-    name.c_str(), p.safe_radius, p.emra.pop_size, p.emra.max_iterations, p.emra.max_time_s, p.emra.num_threads);
+    logger_, "EMRA planner '%s' configured (safe_radius=%.2f m, pop=%d, T_max=%d, budget=%.2f s, threads=%d, "
+    "w_voronoi=%.2f, w_smooth=%.2f)",
+    name.c_str(), p.safe_radius, p.emra.pop_size, p.emra.max_iterations, p.emra.max_time_s, p.emra.num_threads,
+    p.cost.w_voronoi, p.cost.w_smooth);
 }
 
 void EmraPlanner::cleanup()
@@ -150,6 +159,7 @@ nav_msgs::msg::Path EmraPlanner::createPlan(
       throw nav2_core::GoalOutsideMapBounds("EMRA: goal (" + std::to_string(e.x) + "," + std::to_string(e.y) + ") outside costmap");
     }
     g.computeEdt();
+    g.computeVoronoiField(params_.safe_radius, params_.voronoi_max_dist, params_.voronoi_alpha);
     try {
       result = planPath(g, s, e, params_, cancel_checker);
       done = true;

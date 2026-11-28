@@ -24,6 +24,11 @@ struct PlanParams
   double search_radius{1.0};
   double output_spacing{0.0};     // 0 -> grid resolution
   double min_opt_length{0.4};     // shorter seeds are returned as-is
+  bool base_from_chain{true};     // B-spline control points from the (Voronoi-centred) A* chain, not the
+                                  // string-pulled polyline (which touches the clearance limit at corners)
+  // Voronoi field (see GridView::computeVoronoiField); the caller computes it on the GridView.
+  double voronoi_max_dist{1.0};   // m beyond the safety radius where the field fades to 0
+  double voronoi_alpha{0.3};      // m; falloff rate near obstacles
   SeedParams seed;
   CostParams cost;
   EmraParams emra;
@@ -41,7 +46,7 @@ public:
 
 struct PlanStats
 {
-  std::string source;             // emra | emra_scaled | spline_seed | seed_polyline | trivial
+  std::string source;             // emra | emra_scaled | spline_seed | seed_polyline (fallback only) | trivial
   double seed_time_s{0}, emra_time_s{0}, total_time_s{0};
   int iterations{0}, evaluations{0};
   double seed_length{0}, final_length{0};

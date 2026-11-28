@@ -60,7 +60,7 @@ double scoreDense(const GridView & g, const std::vector<Vec2> & d, Vec2 start, c
   if (d.size() < 2) {return 0.0;}
   const double c0 = g.clearanceEst(start.x, start.y);
   const double d_des = cp.safe_radius + cp.desired_extra;
-  double len = 0, smooth = 0, clear = 0, cst = 0;
+  double len = 0, smooth = 0, curv = 0, clear = 0, cst = 0, vor = 0;
   for (size_t i = 1; i < d.size(); ++i) {
     const double ds = dist(d[i - 1], d[i]);
     len += ds;
@@ -69,17 +69,22 @@ double scoreDense(const GridView & g, const std::vector<Vec2> & d, Vec2 start, c
     if (dist(d[i], start) <= cp.escape_dist) {req = std::min(req, std::max(0.0, c0));}
     clear += std::pow(std::max(0.0, req - cl), 2) * ds;
     cst += cellCost01(g, d[i].x, d[i].y) * ds;
+    vor += g.voronoiEst(d[i].x, d[i].y) * ds;
     if (i + 1 < d.size()) {
       const double ds2 = dist(d[i], d[i + 1]);
       if (ds > 1e-9 && ds2 > 1e-9) {
         const double h1 = std::atan2(d[i].y - d[i - 1].y, d[i].x - d[i - 1].x);
         const double h2 = std::atan2(d[i + 1].y - d[i].y, d[i + 1].x - d[i].x);
         const double th = wrap(h2 - h1);
-        smooth += th * th / (0.5 * (ds + ds2));
+        const double dsm = 0.5 * (ds + ds2);
+        smooth += th * th / dsm;
+        const double over = std::max(0.0, std::abs(th) / dsm - cp.max_curvature);
+        curv += over * over * dsm;
       }
     }
   }
-  return cp.w_len * len + cp.w_smooth * smooth + cp.w_clear * clear + cp.w_cost * cst;
+  return cp.w_len * len + cp.w_smooth * smooth + cp.w_curv * curv + cp.w_clear * clear + cp.w_cost * cst +
+         cp.w_voronoi * vor;
 }
 
 PathProblem::PathProblem(
@@ -122,9 +127,12 @@ Evaluation PathProblem::evaluate(const double * x) const
   controlPoints(x, cx, cy);
   const double d_req = cp_.safe_radius + cp_.opt_margin;
   const double d_des = cp_.safe_radius + cp_.desired_extra;
-  double len = 0, smooth = 0, clear = 0, cst = 0, viol = 0;
+  double len = 0, smooth = 0, curv = 0, clear = 0, cst = 0, vor = 0, viol = 0;
   double px = 0, py = 0;
   const int M = basis_.m;
+  // Arc length per unit of the spline parameter u if the control points were evenly spread.
+  const double h = std::max(1e-3, seed_len_ / std::max(1e-9, basis_.umax));
+  const double inv_h3 = 1.0 / (h * h * h);
   for (int s = 0; s < M; ++s) {
     const int j0 = basis_.j0[s];
     double X = 0, Y = 0, vx = 0, vy = 0, ax = 0, ay = 0;
@@ -141,7 +149,13 @@ Evaluation PathProblem::evaluate(const double * x) const
     const double wgt = (s == 0 || s == M - 1) ? 0.5 : 1.0;
     const double ds_param = speed * basis_.du * wgt;
     const double kappa = speed > 1e-6 ? std::abs(vx * ay - vy * ax) / (speed * speed * speed) : 1e3;
-    smooth += std::min(kappa, 1e3) * std::min(kappa, 1e3) * ds_param;
+    // Bending energy Int |r''(s)|^2 ds with s ~ h*u: equals Int k^2 ds for an evenly parameterised curve,
+    // but stays large at cusps / small loops, where k^2*ds collapses because the spline speed -> 0
+    // (EMRA found and exploited exactly that loophole with the plain k^2 ds integral).
+    smooth += (ax * ax + ay * ay) * inv_h3 * basis_.du * wgt;
+    const double over = std::max(0.0, std::min(kappa, 1e3) - cp_.max_curvature);
+    curv += over * over * ds_param;
+    vor += g_.voronoiEst(X, Y) * ds_param;
 
     const double cl = g_.clearanceEst(X, Y);
     double req = d_req, des = d_des;
@@ -158,7 +172,8 @@ Evaluation PathProblem::evaluate(const double * x) const
     }
   }
   Evaluation e;
-  e.cost = cp_.w_len * len + cp_.w_smooth * smooth + cp_.w_clear * clear + cp_.w_cost * cst;
+  e.cost = cp_.w_len * len + cp_.w_smooth * smooth + cp_.w_curv * curv + cp_.w_clear * clear +
+    cp_.w_cost * cst + cp_.w_voronoi * vor;
   e.violation = viol;
   return e;
 }

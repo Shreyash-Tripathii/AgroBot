@@ -43,9 +43,26 @@ public:
   // Must be called after cost has been filled.
   void computeEdt();
 
+  // Voronoi field (Dolgov, Thrun, Montemerlo, Diebel 2010, "Path planning for autonomous vehicles in
+  // unknown semi-structured environments", IJRR 29(5)):
+  //   rho = alpha/(alpha+dO) * dV/(dO+dV) * (dO-dmax)^2/dmax^2   for dO < dmax, else 0
+  // dO = distance from the robot body to the nearest obstacle (EDT - body_radius, >= 0),
+  // dV = distance to the generalised Voronoi diagram of the obstacle clusters.
+  // rho is 1 at the safety boundary, 0 on the centre line between obstacles and 0 in open space,
+  // so it centres a path in corridors / crop rows without pushing it around in the open.
+  // Only blocked cells count as obstacles (not the view border). Must be called after computeEdt().
+  // Fills `vfield` (0..1) and `vdist`; empty() means not computed.
+  void computeVoronoiField(double body_radius, double d_max, double alpha);
+
   // Fast, approximate clearance (bilinear EDT minus half a cell). <0 outside / inside obstacles.
   // Used by the optimiser's objective; NEVER used as the final safety authority.
   double clearanceEst(double px, double py) const;
+
+  // Bilinear Voronoi field, 1 outside the view, 0 if the field was not computed.
+  double voronoiEst(double px, double py) const;
+  std::vector<float> vfield;        // w*h, Voronoi field 0..1
+  std::vector<float> vdist;         // w*h, metres to the nearest Voronoi (centre-line) cell
+
 
   // Exact distance from a point to the nearest blocked cell *square* (or the grid border),
   // capped at `cap`. Cells outside the view are treated as blocked.

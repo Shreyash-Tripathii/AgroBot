@@ -275,3 +275,41 @@ int main(int argc, char ** argv)
   testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+// Voronoi field: 0 on the corridor centre line, ~1 at the safety boundary, 0 in open space.
+TEST(Grid, VoronoiFieldShape)
+{
+  GridView g = makeGrid(200, 120);           // 10 m x 6 m
+  fillRect(g, -5.0, 0.6, 0.0, 3.0);          // corridor 1.2 m wide for x < 0, open for x > 0
+  fillRect(g, -5.0, -3.0, 0.0, -0.6);
+  g.computeEdt();
+  const double r = 0.24;
+  g.computeVoronoiField(r, 1.0, 0.3);
+  ASSERT_EQ(g.vfield.size(), g.cost.size());
+  EXPECT_LT(g.voronoiEst(-2.5, 0.0), 0.05);                 // centre line
+  EXPECT_GT(g.voronoiEst(-2.5, 0.6 - r - 0.03), 0.6);       // at the safety boundary
+  EXPECT_GT(g.voronoiEst(-2.5, 0.3), g.voronoiEst(-2.5, 0.1));   // monotone towards the wall
+  EXPECT_NEAR(g.voronoiEst(2.5, 0.0), 0.0, 1e-6);           // > r + d_max from everything
+}
+
+// With the Voronoi term the path runs along the corridor centre, not along the wall it started near.
+TEST(Plan, VoronoiCentresPathInCorridor)
+{
+  GridView g = makeGrid(200, 60);            // 10 m x 3 m
+  fillRect(g, -5.0, 0.6, 5.0, 1.5);
+  fillRect(g, -5.0, -1.5, 5.0, -0.6);
+  g.computeEdt();
+  PlanParams p = testParams();
+  p.safe_radius = 0.24;
+  p.cost.w_voronoi = 2.0; p.seed.w_voronoi = 4.0; p.cost.w_smooth = 0.5; p.cost.w_curv = 1.0;
+  p.control_spacing = 0.5; p.max_ctrl = 30;
+  g.computeVoronoiField(p.safe_radius, 1.0, 0.3);
+  const Vec2 s{-4.0, -0.28}, e{4.0, -0.28};   // both ends close to the lower wall
+  PlanResult r = planPath(g, s, e, p, nullptr);
+  double worst = 0.0;
+  for (const auto & q : r.path) {
+    if (q.x > -2.0 && q.x < 2.0) {worst = std::max(worst, std::abs(q.y));}
+  }
+  EXPECT_LT(worst, 0.12) << "source=" << r.stats.source;
+  EXPECT_GE(pathMinClearance(g, r.path, s, p.escape_dist), p.safe_radius - 1e-6);
+}

@@ -13,6 +13,30 @@ namespace
 {
 using clock = std::chrono::steady_clock;
 double since(const clock::time_point & t) {return std::chrono::duration<double>(clock::now() - t).count();}
+
+// Chaikin corner cutting that never leaves the valid set: a corner P_i is replaced by the cut
+// R_{i-1} -> Q_i only if that new segment validates; otherwise the corner is kept. The kept pieces
+// are sub-segments of already-valid segments, so the result is valid whenever the input is.
+std::vector<Vec2> chaikinValidated(std::vector<Vec2> poly, const PathValidator & v, int iterations)
+{
+  for (int it = 0; it < iterations && poly.size() >= 3; ++it) {
+    std::vector<Vec2> out{poly.front()};
+    for (size_t i = 1; i + 1 < poly.size(); ++i) {
+      const Vec2 & a = poly[i - 1], & b = poly[i], & c = poly[i + 1];
+      // first/last segment: do not move the start/goal, cut at 1/2 instead of 1/4
+      const double fa = (i == 1) ? 0.5 : 0.75, fc = (i + 2 == poly.size()) ? 0.5 : 0.25;
+      const Vec2 r{fa * b.x + (1 - fa) * a.x, fa * b.y + (1 - fa) * a.y};
+      const Vec2 q{(1 - fc) * b.x + fc * c.x, (1 - fc) * b.y + fc * c.y};
+      if (v.segmentOk(r, q)) {out.push_back(r); out.push_back(q);} else {out.push_back(r); out.push_back(b); out.push_back(q);}
+    }
+    out.push_back(poly.back());
+    // drop the duplicates that appear where a kept corner meets its cut points
+    std::vector<Vec2> dedup{out.front()};
+    for (size_t k = 1; k < out.size(); ++k) {if (dist(out[k], dedup.back()) > 1e-6) {dedup.push_back(out[k]);}}
+    poly.swap(dedup);
+  }
+  return poly;
+}
 }  // namespace
 
 PlanResult planPath(
@@ -88,17 +112,31 @@ PlanResult planPath(
   if (!p.optimize || out.stats.seed_length < p.min_opt_length) {return finish(seed_dense, "seed_polyline");}
 
   // ---- EMRA ----
+  // Control points follow the A* chain: with the Voronoi field in the A* cost it already runs along the
+  // corridor centre. The string-pulled polyline (shortest, but tangent to obstacles) is offered to the
+  // population as a second individual so EMRA can still choose a tighter line where it pays off.
+  const std::vector<Vec2> & base_poly = (p.base_from_chain && seed.chain.size() >= 2) ? seed.chain : seed.poly;
   const double Ls = out.stats.seed_length;
-  const int N = std::clamp(static_cast<int>(std::lround(Ls / p.control_spacing)), p.min_ctrl, p.max_ctrl);
+  const int max_ctrl = std::clamp(p.max_ctrl, p.min_ctrl, kMaxInteriorCtrl);
+  const int N = std::clamp(static_cast<int>(std::lround(Ls / p.control_spacing)), p.min_ctrl, max_ctrl);
   const int M = std::clamp(static_cast<int>(std::ceil(Ls * 1.3 / 0.08)) + 1, 40, 400);
   out.stats.n_ctrl = N;
-  PathProblem problem(g, seed.poly, start, goal, p.cost, N, M);
+  PathProblem problem(g, base_poly, start, goal, p.cost, N, M);
 
   const int dim = problem.dim();
   std::vector<double> lb(dim, -p.search_radius), ub(dim, p.search_radius);
-  const std::vector<double> zero(dim, 0.0);
+  std::vector<std::vector<double>> init{std::vector<double>(dim, 0.0)};
+  if (&base_poly != &seed.poly) {
+    const PathProblem pulled(g, seed.poly, start, goal, p.cost, N, M);
+    std::vector<double> d(dim);
+    for (int k = 0; k < N; ++k) {
+      d[2 * k] = std::clamp(pulled.base()[k].x - problem.base()[k].x, lb[2 * k], ub[2 * k]);
+      d[2 * k + 1] = std::clamp(pulled.base()[k].y - problem.base()[k].y, lb[2 * k + 1], ub[2 * k + 1]);
+    }
+    init.push_back(std::move(d));
+  }
   EmraResult er = emraOptimize(
-    [&](const double * x) {return problem.evaluate(x);}, lb, ub, p.emra, {zero}, cancel);
+    [&](const double * x) {return problem.evaluate(x);}, lb, ub, p.emra, init, cancel);
   if (er.cancelled) {throw PlanException(PlanError::kCancelled, "cancelled during EMRA");}
   out.stats.emra_time_s = er.elapsed_s;
   out.stats.iterations = er.iterations;
@@ -121,7 +159,21 @@ PlanResult planPath(
     for (double & v : x) {v *= alphas[k];}
     consider(problem.decode(x.data(), spacing), names[k]);
   }
-  consider(seed_dense, "seed_polyline");
+  // Smooth alternatives, always scored next to the EMRA candidates. EMRA can return a poor result
+  // that still validates: when the robot starts in a tight spot (e.g. between crop rows) no sample
+  // meets the optimiser's clearance target, every individual is "infeasible" and Deb's rules then
+  // minimise the violation only, ignoring smoothness. The full dense score below decides instead.
+  {
+    // (1) a finer spline that follows the centred A* chain closely (coarse splines cut corners)
+    const int N2 = std::min(kMaxInteriorCtrl, std::max(N + 1, static_cast<int>(std::lround(Ls / 0.3))));
+    const int M2 = std::clamp(static_cast<int>(std::ceil(Ls * 1.3 / 0.08)) + 1, 40, 400);
+    const PathProblem fine(g, base_poly, start, goal, p.cost, N2, M2);
+    consider(fine.decode(nullptr, spacing), "spline_seed_fine");
+    // (2) the validated polyline with its corners rounded (valid by construction)
+    consider(densify(chaikinValidated(seed.poly, validator, 5), spacing), "seed_rounded");
+  }
+  // The raw polyline has corners (and hugs obstacles): only a last resort.
+  if (valid.empty()) {consider(seed_dense, "seed_polyline");}
   if (valid.empty()) {throw PlanException(PlanError::kNoPath, "no candidate passed validation");}
   auto bestIt = std::min_element(valid.begin(), valid.end(), [](const Cand & a, const Cand & b) {return a.score < b.score;});
   return finish(bestIt->path, bestIt->src);

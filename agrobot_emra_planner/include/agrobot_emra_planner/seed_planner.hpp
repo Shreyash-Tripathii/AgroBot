@@ -17,6 +17,7 @@ struct SeedParams
   double pref_extra{0.30};      // A* repels from walls up to safe_radius + pref_extra
   double w_prox{4.0};           // strength of that repulsion
   double w_cost{0.5};           // weight of costmap cost
+  double w_voronoi{0.0};        // weight of the Voronoi field (centres the seed between obstacles)
   double timeout_s{1.0};
   std::vector<double> margins{0.20, 0.10, 0.04, 0.0};  // string-pulling extra clearance, tried in order
 };

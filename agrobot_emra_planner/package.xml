@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>
     Nav2 global planner plugin based on the Enhanced Mud Ring Algorithm (EMRA, Ali &amp; Ameen 2025),
-    with a hard collision-free guarantee, plus event-driven replanning behavior trees.
+    with a Voronoi-field cost (centred, smooth paths) and a hard collision-free guarantee.
   </description>
   <maintainer email="shreyash5600@gmail.com">shreyash-tripathi</maintainer>
   <license>Apache-2.0</license>

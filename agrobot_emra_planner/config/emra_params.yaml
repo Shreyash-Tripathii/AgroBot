@@ -1,12 +1,13 @@
-# Reference EMRA planner block (the live copy is in agrobot_navigation/config/nav2_params.yaml).
+# Reference EMRA planner block with every parameter documented (the live copy is in
+# agrobot_navigation/config/emra_overrides.yaml, applied with use_emra:=true).
 planner_server:
   ros__parameters:
     expected_planner_frequency: 1.0
-    planner_plugins: ["GridBased", "NavFnBackup"]
+    planner_plugins: ["GridBased"]
     GridBased:
       plugin: "agrobot_emra_planner::EmraPlanner"
       # ---- safety (hard guarantee) ----
-      safe_radius: 0.17            # m. circumscribed radius of the chassis (half-diagonal 0.16) + 1 cm. Raise if the arm overhangs.
+      safe_radius: 0.24            # m. footprint half-diagonal (0.23 incl. 5 cm margin) + 1 cm. Raise if the arm overhangs.
       start_escape_dist: 0.5       # m. relaxed clearance near the start so the robot can leave a wall it is already close to
       goal_tolerance: 0.3          # m. goal is moved to the nearest safe point within this radius if it is too close to a wall
       allow_unknown: false         # never plan through unknown cells
@@ -14,30 +15,32 @@ planner_server:
       corridor_margin: 3.0         # m of costmap copied around the start/goal bounding box (falls back to the whole map)
       # ---- EMRA (Ali & Ameen 2025) ----
       population_size: 30
-      max_iterations: 150          # T_max
-      stall_iterations: 40
+      max_iterations: 400          # T_max
+      stall_iterations: 120
       max_planning_time: 1.0       # s. hard budget; T_max is shrunk adaptively so the schedule completes inside it
       adaptive_iterations: true
       num_threads: 2               # RPi 4: 2 is a good trade-off
-      random_seed: 0               # 0 = random; set >0 for reproducible plans
+      random_seed: 1               # 0 = random; >0 = reproducible plans (no flicker when the BT replans at 1 Hz)
       greedy_selection: true
       # ---- path encoding ----
       control_spacing: 0.75        # m between B-spline control points
       max_control_points: 24
       search_radius: 1.0           # m max displacement of a control point from the seed
+      base_from_chain: true        # control points along the Voronoi-centred A* chain (false: string-pulled polyline)
       interpolation_resolution: 0.0  # 0 = costmap resolution
       # ---- objective ----
       w_length: 1.0
-      w_smoothness: 0.1
+      w_smoothness: 0.5            # bending energy Int |r''(s)|^2 ds
+      w_curvature: 1.0             # extra penalty Int max(0, |k| - max_curvature)^2 ds
+      max_curvature: 2.0           # 1/m
+      w_voronoi: 2.0               # Voronoi field (Dolgov et al. 2010): centre line between obstacles
+      voronoi_max_dist: 1.0        # m of body clearance where the field reaches 0 (open space costs nothing)
+      voronoi_alpha: 0.3           # m; falloff rate of the field near obstacles
       w_clearance: 0.5
       w_cost: 0.2
       desired_extra_clearance: 0.25
       optimizer_margin: 0.03
       seed_timeout: 1.0
       seed_clearance_weight: 4.0
+      seed_voronoi_weight: 4.0     # Voronoi field inside the A* seed search
       publish_debug: true
-    NavFnBackup:
-      plugin: "nav2_navfn_planner::NavfnPlanner"
-      tolerance: 0.5
-      use_astar: true
-      allow_unknown: false

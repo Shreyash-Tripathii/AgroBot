@@ -50,7 +50,8 @@ AStarOut astar(
       const double pen = std::clamp((p.safe_radius + d_pref - e) / d_pref, 0.0, 1.0);
       const uint8_t c = g.cost[i];
       const double cc = (c == kCostUnknown) ? 0.5 : (c / 252.0);
-      return 1.0 + p.w_prox * pen * pen + p.w_cost * cc + (c == kCostUnknown ? 1.0 : 0.0);
+      const double vf = g.vfield.empty() ? 0.0 : g.vfield[i];
+      return 1.0 + p.w_prox * pen * pen + p.w_cost * cc + p.w_voronoi * vf + (c == kCostUnknown ? 1.0 : 0.0);
     };
   auto heur = [&](int x, int y) -> float {
       const double dx = std::abs(x - gx), dy = std::abs(y - gy);

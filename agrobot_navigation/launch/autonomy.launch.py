@@ -78,18 +78,13 @@ def build_nav2_core_nodes(param_files: list, use_sim_time: bool, include_waypoin
     """Helper to avoid repeating Nav2 server declarations across modes.
 
     use_emra=False -> stock Nav2 setup exactly as configured in nav2_params.yaml.
-    use_emra=True  -> EMRA global planner, event-driven replanning BTs and chassis footprint on top.
+    use_emra=True  -> EMRA global planner (config/emra_overrides.yaml) on top; bt_navigator keeps
+                      Nav2's default behavior trees (replanning at 1 Hz + recoveries).
     """
     bt_params = {'use_sim_time': use_sim_time}
     if use_emra:
         param_files = param_files + [os.path.join(
             get_package_share_directory('agrobot_navigation'), 'config', 'emra_overrides.yaml')]
-        emra_share = get_package_share_directory('agrobot_emra_planner')
-        bt_params.update({
-            'default_nav_to_pose_bt_xml': os.path.join(emra_share, 'behavior_trees', 'navigate_to_pose_emra.xml'),
-            'default_nav_through_poses_bt_xml': os.path.join(
-                emra_share, 'behavior_trees', 'navigate_through_poses_emra.xml'),
-        })
     nodes = [
         Node(
             package='nav2_controller',
@@ -445,7 +440,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'use_emra',
             default_value='false',
-            description='true = EMRA global planner + event-driven replanning BT + chassis footprint '
+            description='true = EMRA global planner (default Nav2 BTs) '
                         '(config/emra_overrides.yaml); false = stock Nav2 setup (NavFn, default BT)',
         ),
         DeclareLaunchArgument(

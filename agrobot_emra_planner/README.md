@@ -1,24 +1,37 @@
 # agrobot_emra_planner
 
 Nav2 (Jazzy) global planner plugin based on the **Enhanced Mud Ring Algorithm** (Ali & Ameen, KJAR 10(2), 2025),
-a hard collision-free guarantee, and event-driven replanning behavior trees.
+with a Voronoi-field cost that keeps paths on the centre line between obstacles, and a hard collision-free guarantee.
 
 ## Enabling it
 Off by default. `ros2 launch agrobot_navigation autonomy.launch.py use_emra:=true ...` layers
-`agrobot_navigation/config/emra_overrides.yaml` (EMRA planner, NavFn backup, chassis footprint) and the event-driven BTs
-on top of the untouched stock `nav2_params.yaml`. Without the flag the original NavFn + default BT setup runs.
+`agrobot_navigation/config/emra_overrides.yaml` (EMRA as the `GridBased` planner) on top of the untouched stock
+`nav2_params.yaml`. `bt_navigator` keeps Nav2's **default** behavior trees either way (replan at 1 Hz + recoveries);
+without the flag the original NavFn planner runs.
 
 ## How it works
-1. Copy the needed costmap region (under the costmap lock) and compute an exact distance transform.
-2. Build a **guaranteed-valid seed**: clearance-aware A* + string pulling, re-verified by `PathValidator`.
-3. Encode the path as displacements of ~N cubic B-spline control points from the seed (2N variables).
-4. Run **EMRA** (Eqs. 1-10 of the paper) minimising length + curvature^2 + clearance deficit + cost, with Deb's
-   feasibility rules.
-5. Re-validate every candidate (EMRA leader, shrunken leaders, seed spline, seed polyline) with the exact
-   square-vs-circle checker at 2.5 cm sampling; return the best *validated* one. If EMRA's result fails, the seed is
-   returned, so the output is never unsafe and never worse than the seed.
+1. Copy the needed costmap region (under the costmap lock; start/goal box + `corridor_margin`, whole map on retry)
+   and compute an exact distance transform.
+2. Compute the **Voronoi field** (Dolgov, Thrun, Montemerlo & Diebel 2010, IJRR 29(5)):
+   `rho = alpha/(alpha+dO) * dV/(dO+dV) * (dO-dmax)^2/dmax^2` for `dO < dmax`, else 0, where `dO` is the robot body's
+   distance to the nearest obstacle and `dV` the distance to the generalised Voronoi diagram (centre lines between
+   obstacle clusters, or between distant parts of one cluster). It is 1 at the safety limit, 0 on the centre line and
+   0 in open space, so paths are centred in corridors / crop rows without detours in the open.
+3. Build a **guaranteed-valid seed**: A* whose cell cost includes the Voronoi field (`seed_voronoi_weight`), plus a
+   string-pulled version, re-verified by `PathValidator`.
+4. Encode the path as displacements of ~N cubic B-spline control points placed along the (centred) A* chain
+   (`base_from_chain`); the string-pulled seed is injected as a second initial individual.
+5. Run **EMRA** (Eqs. 1-10 of the paper) with Deb's feasibility rules, minimising
+   `w_length*L + w_smoothness*Int|r''(s)|^2 + w_curvature*Int max(0,k-max_curvature)^2 + w_voronoi*Int rho
+   + w_clearance*Int deficit^2 + w_cost*Int cost`. The smoothness term is the spline's bending energy, which (unlike
+   a capped `Int k^2 ds`) cannot be gamed by cusps or small loops where the spline speed goes to zero.
+6. Candidates - EMRA leader, shrunken leaders, seed spline, a finer seed spline, and the seed polyline with its corners
+   rounded by validated Chaikin cuts - are all checked with the exact square-vs-circle checker at 2.5 cm sampling and
+   scored with the same objective on the dense path; the best *validated* one is returned. The raw polyline is only a
+   last resort. Scoring the smooth alternatives every time matters when the robot starts in a tight spot: EMRA's
+   individuals are then all "infeasible" for the optimiser, Deb's rules ignore the cost, and its result can be poor.
 
-`safe_radius` (0.17 m) = chassis half-diagonal (0.16) + 1 cm. Unknown cells are treated as walls unless
+`safe_radius` (0.24 m in `emra_overrides.yaml`) = footprint half-diagonal (0.23 m incl. 5 cm margin) + 1 cm. Unknown cells are treated as walls unless
 `allow_unknown: true`. Near the start the requirement is relaxed to the start's own clearance (`start_escape_dist`),
 so the robot can drive away from a wall it is already touching.
 
@@ -31,11 +44,22 @@ so the robot can drive away from a wall it is already touching.
   exploitation schedule fits `max_planning_time` (important on a Raspberry Pi).
 
 ## Behavior trees (`behavior_trees/`)
-Replan only when: goal updated, `IsPathValid` fails, or `IsPathDeviated` (robot > 0.6 m from the path). Checked at
-2 Hz; the planner itself runs once per trigger. Falls back to `NavFnBackup` if EMRA fails (see caveat in the XML).
-`autonomy.launch.py` injects both trees into `bt_navigator`.
+Not used by `autonomy.launch.py` any more: `use_emra:=true` runs Nav2's default trees, which replan at 1 Hz.
+`random_seed` is fixed so identical inputs give identical paths between replans. The event-driven trees
+(replan only on goal update / `IsPathValid` failure / `IsPathDeviated`) and the `IsPathDeviated` BT node are kept in
+this package for reference; to use them, set `default_nav_to_pose_bt_xml` / `default_nav_through_poses_bt_xml` and add
+`agrobot_is_path_deviated_condition_bt_node` to `plugin_lib_names` in `bt_navigator`.
+
+## Objective tuning (offline, sim map `maps/sim/map_20261126_100345`)
+80 random start/goal pairs, chassis-free clearance measured on the raw map:
+
+| Objective | Length m | Mean clearance m | Path within 0.4 m of obstacles | Mean max curvature 1/m |
+|---|---|---|---|---|
+| previous objective (no Voronoi, `w_smoothness` 0.1, same candidate selection) | 8.58 | 0.93 | 9.4 % | 0.75 |
+| current defaults | 8.92 | 1.09 | 3.7 % | 0.69 |
 
 ## Benchmarks (60 random pairs per map, `ros2 run agrobot_emra_planner benchmark_planners.py`)
+These numbers were measured before the Voronoi-field objective (with `safe_radius` 0.17 m).
 Run `ros2 launch agrobot_emra_planner planner_benchmark.launch.py map:=<yaml>` first.
 
 Results (all 60 pairs solved by every planner; clearance measured on the raw map, chassis radius 0.16 m):
@@ -61,5 +85,7 @@ Pinned to ONE core of a desktop CPU, 1 thread: mean 0.13 s, worst 0.22 s per pla
 * The guarantee is for the *planned* path. The controller (DWB) and localisation add tracking error: in simulation
   executed paths came within 0.116 m of walls at worst, vs 0.17 m planned. The local costmap uses the chassis polygon
   for this reason.
-* `NavFnBackup` in the BT only guarantees the costmap's inscribed radius.
+* In simulation the global costmap's obstacle layer smears the thin plant stems while the robot turns, and those marks
+  are not cleared; EMRA then (correctly) routes around them, which can look like odd bends. The default BT's costmap
+  clearing recovers when it blocks a plan completely.
 * Goals inside / within `safe_radius` of a wall are moved up to `goal_tolerance` away; if none is safe, the plan fails.
