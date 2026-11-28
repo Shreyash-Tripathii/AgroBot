@@ -403,3 +403,16 @@ TEST(Options, TimeBudgetIsRespected)
   EXPECT_LT(dt, 0.25);
   EXPECT_GT(r.stats.iterations, 3);
 }
+
+TEST(Options, MraUsesItsOwnKSchedule)
+{
+  GridView g = corridorGrid();
+  PlanParams a = testParams(), b = testParams();
+  a.safe_radius = b.safe_radius = 0.24; a.cost.w_voronoi = b.cost.w_voronoi = 2.0; a.seed.w_voronoi = b.seed.w_voronoi = 4.0;
+  a.emra.method = Method::kEmra; b.emra.method = Method::kMra;
+  PlanResult ra = planPath(g, {-3.5, -0.2}, {3.5, 0.2}, a, nullptr), rb = planPath(g, {-3.5, -0.2}, {3.5, 0.2}, b, nullptr);
+  ASSERT_EQ(ra.stats.history.size() > 3, true);
+  bool differ = ra.stats.history.size() != rb.stats.history.size();
+  for (size_t i = 0; !differ && i < ra.stats.history.size(); ++i) {differ = std::abs(ra.stats.history[i] - rb.stats.history[i]) > 1e-12;}
+  EXPECT_TRUE(differ);
+}

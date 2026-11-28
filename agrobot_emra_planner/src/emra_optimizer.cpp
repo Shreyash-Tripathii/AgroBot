@@ -109,7 +109,7 @@ EmraResult emraOptimize(
         for (int j = 0; j < dim; ++j) {
           const double r = U(rng);
           double K;
-          if (p.k_mra) {                                     // MRA Eq. 1: K = 2ar - a
+          if (p.k_mra || p.method == Method::kMra) {         // MRA Eq. 1: K = 2ar - a
             K = 2.0 * a * r - a;
           } else if (tt < 0.3) {                             // Eq. 7  (early exploration)
             K = (2.0 * a * r - a) * (1.0 - tt) + p.phase1_noise * N01(rng);

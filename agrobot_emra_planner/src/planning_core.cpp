@@ -183,6 +183,7 @@ PlanResult planPath(
     const char * names[3] = {"emra_scaled", "emra_scaled", "spline_seed"};
     for (int k = 0; k < 3; ++k) {
       if (k == 2 && !p.use_astar_seed) {continue;}            // zero displacement is only meaningful as the A* spline
+      if (!p.optimize && k < 2) {continue;}                   // seed-only: scaled copies of zero are the same path
       std::vector<double> x(er.best);
       for (double & v : x) {v *= alphas[k];}
       consider(problem.decode(x.data(), spacing), names[k]);
