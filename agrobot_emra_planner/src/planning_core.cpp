@@ -91,25 +91,35 @@ PlanResult planPath(
   }
 
   // ---- guaranteed-valid seed ----
+  const bool need_astar = p.use_astar_seed || p.use_fallback || !p.optimize;
+  SeedResult seed;
   const auto t_seed = clock::now();
-  SeedResult seed = planSeed(g, start, goal, p.seed, cancel);
-  out.stats.seed_time_s = since(t_seed);
-  if (seed.cancelled) {throw PlanException(PlanError::kCancelled, "cancelled during seed search");}
-  if (!seed.ok) {throw PlanException(PlanError::kNoPath, "no collision-free path found");}
+  if (need_astar) {
+    seed = planSeed(g, start, goal, p.seed, cancel);
+    out.stats.seed_time_s = since(t_seed);
+    if (seed.cancelled) {throw PlanException(PlanError::kCancelled, "cancelled during seed search");}
+    if (!seed.ok) {throw PlanException(PlanError::kNoPath, "no collision-free path found");}
+  } else {                       // EMRA-RAND: no A* anywhere; encode around the straight line
+    seed.ok = true;
+    seed.poly = {start, goal};
+    seed.chain = {start, goal};
+  }
   out.seed = seed.poly;
   out.stats.seed_length = polylineLength(seed.poly);
 
   const std::vector<Vec2> seed_dense = densify(seed.poly, spacing);
+  out.stats.seed_terms = termsDense(g, seed_dense, start, p.cost);
   auto finish = [&](std::vector<Vec2> path, const std::string & src) {
       out.path = std::move(path);
       out.stats.source = src;
       out.stats.final_length = polylineLength(out.path);
       out.stats.min_clearance = validator.minClearance(out.path, 1.0);
+      out.stats.final_terms = termsDense(g, out.path, start, p.cost);
       out.stats.total_time_s = since(t_all);
       return out;
     };
 
-  if (!p.optimize || out.stats.seed_length < p.min_opt_length) {return finish(seed_dense, "seed_polyline");}
+  if (out.stats.seed_length < p.min_opt_length) {out.stats.fallback_used = true; return finish(seed_dense, "seed_polyline");}
 
   // ---- EMRA ----
   // Control points follow the A* chain: with the Voronoi field in the A* cost it already runs along the
@@ -125,8 +135,9 @@ PlanResult planPath(
 
   const int dim = problem.dim();
   std::vector<double> lb(dim, -p.search_radius), ub(dim, p.search_radius);
-  std::vector<std::vector<double>> init{std::vector<double>(dim, 0.0)};
-  if (&base_poly != &seed.poly) {
+  std::vector<std::vector<double>> init;
+  if (p.use_astar_seed) {init.emplace_back(dim, 0.0);}      // the unmodified A* control points
+  if (p.use_astar_seed && &base_poly != &seed.poly) {
     const PathProblem pulled(g, seed.poly, start, goal, p.cost, N, M);
     std::vector<double> d(dim);
     for (int k = 0; k < N; ++k) {
@@ -135,9 +146,16 @@ PlanResult planPath(
     }
     init.push_back(std::move(d));
   }
-  EmraResult er = emraOptimize(
-    [&](const double * x) {return problem.evaluate(x);}, lb, ub, p.emra, init, cancel);
+  EmraResult er;
+  if (p.optimize) {
+    er = emraOptimize(
+      [&](const double * x) {return problem.evaluate(x);}, lb, ub, p.emra, init, cancel);
+  } else {
+    er.best.assign(dim, 0.0);           // "seed only": zero displacement = the fitted A* spline
+  }
   if (er.cancelled) {throw PlanException(PlanError::kCancelled, "cancelled during EMRA");}
+  out.stats.history = er.history;
+  out.stats.t_max = er.t_max;
   out.stats.emra_time_s = er.elapsed_s;
   out.stats.iterations = er.iterations;
   out.stats.evaluations = er.evaluations;
@@ -152,30 +170,43 @@ PlanResult planPath(
         valid.push_back({std::move(path), sc, src});
       }
     };
-  const double alphas[4] = {1.0, 0.7, 0.4, 0.0};
-  const char * names[4] = {"emra", "emra_scaled", "emra_scaled", "spline_seed"};
-  for (int k = 0; k < 4; ++k) {
-    std::vector<double> x(er.best);
-    for (double & v : x) {v *= alphas[k];}
-    consider(problem.decode(x.data(), spacing), names[k]);
+  // The EMRA leader itself (alpha = 1): "the final check" of the feasibility guarantee.
+  bool leader_ok = false;
+  if (p.optimize) {
+    auto lp = problem.decode(er.best.data(), spacing);
+    leader_ok = validator.checkPolyline(lp).ok;
+    if (leader_ok) {consider(std::move(lp), "emra");}
   }
-  // Smooth alternatives, always scored next to the EMRA candidates. EMRA can return a poor result
-  // that still validates: when the robot starts in a tight spot (e.g. between crop rows) no sample
-  // meets the optimiser's clearance target, every individual is "infeasible" and Deb's rules then
-  // minimise the violation only, ignoring smoothness. The full dense score below decides instead.
-  {
-    // (1) a finer spline that follows the centred A* chain closely (coarse splines cut corners)
-    const int N2 = std::min(kMaxInteriorCtrl, std::max(N + 1, static_cast<int>(std::lround(Ls / 0.3))));
-    const int M2 = std::clamp(static_cast<int>(std::ceil(Ls * 1.3 / 0.08)) + 1, 40, 400);
-    const PathProblem fine(g, base_poly, start, goal, p.cost, N2, M2);
-    consider(fine.decode(nullptr, spacing), "spline_seed_fine");
-    // (2) the validated polyline with its corners rounded (valid by construction)
-    consider(densify(chaikinValidated(seed.poly, validator, 5), spacing), "seed_rounded");
+  out.stats.fallback_used = !p.optimize || !leader_ok;
+  if (p.use_fallback || !p.optimize) {
+    const double alphas[3] = {0.7, 0.4, 0.0};
+    const char * names[3] = {"emra_scaled", "emra_scaled", "spline_seed"};
+    for (int k = 0; k < 3; ++k) {
+      if (k == 2 && !p.use_astar_seed) {continue;}            // zero displacement is only meaningful as the A* spline
+      std::vector<double> x(er.best);
+      for (double & v : x) {v *= alphas[k];}
+      consider(problem.decode(x.data(), spacing), names[k]);
+    }
+    // Smooth alternatives, always scored next to the EMRA candidates. EMRA can return a poor result
+    // that still validates: when the robot starts in a tight spot (e.g. between crop rows) no sample
+    // meets the optimiser's clearance target, every individual is "infeasible" and Deb's rules then
+    // minimise the violation only, ignoring smoothness. The full dense score below decides instead.
+    {
+      // (1) a finer spline that follows the centred A* chain closely (coarse splines cut corners)
+      const int N2 = std::min(kMaxInteriorCtrl, std::max(N + 1, static_cast<int>(std::lround(Ls / 0.3))));
+      const int M2 = std::clamp(static_cast<int>(std::ceil(Ls * 1.3 / 0.08)) + 1, 40, 400);
+      const PathProblem fine(g, base_poly, start, goal, p.cost, N2, M2);
+      consider(fine.decode(nullptr, spacing), "spline_seed_fine");
+      // (2) the validated polyline with its corners rounded (valid by construction)
+      consider(densify(chaikinValidated(seed.poly, validator, 5), spacing), "seed_rounded");
+    }
+    // The raw polyline has corners (and hugs obstacles): only a last resort.
+    if (valid.empty()) {consider(seed_dense, "seed_polyline");}
   }
-  // The raw polyline has corners (and hugs obstacles): only a last resort.
-  if (valid.empty()) {consider(seed_dense, "seed_polyline");}
   if (valid.empty()) {throw PlanException(PlanError::kNoPath, "no candidate passed validation");}
   auto bestIt = std::min_element(valid.begin(), valid.end(), [](const Cand & a, const Cand & b) {return a.score < b.score;});
+  if (bestIt->src == "emra") {out.ctrl = problem.controlPolygon(er.best.data());}
+  else if (bestIt->src == "spline_seed") {out.ctrl = problem.controlPolygon(nullptr);}
   return finish(bestIt->path, bestIt->src);
 }
 

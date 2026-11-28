@@ -313,3 +313,93 @@ TEST(Plan, VoronoiCentresPathInCorridor)
   EXPECT_LT(worst, 0.12) << "source=" << r.stats.source;
   EXPECT_GE(pathMinClearance(g, r.path, s, p.escape_dist), p.safe_radius - 1e-6);
 }
+
+// ---- paper-experiment options -------------------------------------------------------------
+namespace
+{
+GridView corridorGrid()
+{
+  GridView g = makeGrid(200, 120);                // 10 m x 6 m, an obstacle block in the middle
+  fillRect(g, -0.6, -1.5, 0.6, 1.0);
+  g.computeEdt();
+  g.computeVoronoiField(0.24, 1.0, 0.3);
+  return g;
+}
+}  // namespace
+
+TEST(Options, EveryOptimizerSolvesAndKeepsTheClearanceGuarantee)
+{
+  GridView g = corridorGrid();
+  for (Method m : {Method::kEmra, Method::kMra, Method::kPso, Method::kGwo, Method::kWoa}) {
+    PlanParams p = testParams();
+    p.safe_radius = 0.24; p.cost.w_voronoi = 2.0; p.seed.w_voronoi = 4.0; p.emra.method = m;
+    const Vec2 s{-3.5, -0.2}, e{3.5, 0.2};
+    PlanResult r = planPath(g, s, e, p, nullptr);
+    EXPECT_GE(pathMinClearance(g, r.path, s, p.escape_dist), p.safe_radius - 1e-6) << "method " << static_cast<int>(m);
+    EXPECT_GT(r.stats.history.size(), 2u);
+    // cost of the answer is never worse than the A* spline (strict-improvement elitism + candidate score)
+    const CostTerms t = r.stats.final_terms;
+    EXPECT_LE(t.total, r.stats.seed_terms.total * 1.05 + 1e-6) << "method " << static_cast<int>(m);
+  }
+}
+
+TEST(Options, LeaderHistoryIsMonotoneAndSeededByAstar)
+{
+  GridView g = corridorGrid();
+  for (Method m : {Method::kEmra, Method::kPso, Method::kGwo, Method::kWoa}) {
+    PlanParams p = testParams();
+    p.safe_radius = 0.24; p.cost.w_voronoi = 2.0; p.seed.w_voronoi = 4.0; p.emra.method = m;
+    PlanResult r = planPath(g, {-3.5, -0.2}, {3.5, 0.2}, p, nullptr);
+    for (size_t i = 1; i < r.stats.history.size(); ++i) {
+      EXPECT_LE(r.stats.history[i], r.stats.history[i - 1] + 1e-9) << "method " << static_cast<int>(m);
+    }
+  }
+}
+
+TEST(Options, SeedOnlyAndNoSeedNoFallback)
+{
+  GridView g = corridorGrid();
+  PlanParams p = testParams();
+  p.safe_radius = 0.24; p.cost.w_voronoi = 2.0; p.seed.w_voronoi = 4.0;
+  p.optimize = false;                              // SEED-ONLY: fitted A* spline, no optimiser
+  PlanResult r = planPath(g, {-3.5, -0.2}, {3.5, 0.2}, p, nullptr);
+  EXPECT_EQ(r.stats.iterations, 0);
+  EXPECT_TRUE(r.stats.fallback_used);
+  EXPECT_GE(pathMinClearance(g, r.path, {-3.5, -0.2}, p.escape_dist), p.safe_radius - 1e-6);
+  // EMRA-RAND: A* never runs; the plan either validates or fails, it is never returned unchecked
+  p.optimize = true; p.use_astar_seed = false; p.use_fallback = false;
+  try {
+    PlanResult q = planPath(g, {-3.5, -0.2}, {3.5, 0.2}, p, nullptr);
+    EXPECT_EQ(q.stats.seed_time_s, 0.0);
+    EXPECT_GE(pathMinClearance(g, q.path, {-3.5, -0.2}, p.escape_dist), p.safe_radius - 1e-6);
+  } catch (const PlanException & ex) {
+    EXPECT_EQ(ex.code, PlanError::kNoPath);
+  }
+}
+
+TEST(Options, InflationCostChangesTheVoronoiTerm)
+{
+  GridView g = corridorGrid();
+  CostParams a, b;
+  a.safe_radius = b.safe_radius = 0.24; a.w_voronoi = b.w_voronoi = 1.0;
+  b.inflation_cost = true;
+  std::vector<Vec2> path;
+  for (int i = 0; i <= 140; ++i) {path.push_back({-3.5 + 0.05 * i, -1.6 + 0.0 * i});}
+  const CostTerms ta = termsDense(g, path, path.front(), a), tb = termsDense(g, path, path.front(), b);
+  EXPECT_NE(ta.voronoi, tb.voronoi);
+  EXPECT_EQ(ta.length, tb.length);
+}
+
+TEST(Options, TimeBudgetIsRespected)
+{
+  GridView g = corridorGrid();
+  PlanParams p;
+  p.safe_radius = 0.24; p.cost.w_voronoi = 2.0; p.seed.w_voronoi = 4.0;
+  p.emra.seed = 3; p.emra.max_time_s = 0.05; p.emra.adaptive_iterations = true;
+  p.emra.min_iterations = 3; p.emra.max_iterations = 100000; p.emra.stall_iterations = 1000000;
+  const auto t0 = std::chrono::steady_clock::now();
+  PlanResult r = planPath(g, {-3.5, -0.2}, {3.5, 0.2}, p, nullptr);
+  const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  EXPECT_LT(dt, 0.25);
+  EXPECT_GT(r.stats.iterations, 3);
+}

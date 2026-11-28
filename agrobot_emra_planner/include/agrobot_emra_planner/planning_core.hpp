@@ -32,7 +32,11 @@ struct PlanParams
   SeedParams seed;
   CostParams cost;
   EmraParams emra;
-  bool optimize{true};            // false => seed only (used by the benchmark)
+  bool optimize{true};            // false => "seed only": the A* seed fitted with the B-spline, no EMRA
+  bool use_astar_seed{true};      // false => the A* control points are NOT put into the initial population
+  bool use_fallback{true};        // false => only the EMRA leader is accepted; if it fails the final check
+                                  //          the plan fails. With use_astar_seed=false too, A* is not run at all
+                                  //          and the B-spline is encoded around the straight start-goal line.
 };
 
 enum class PlanError {kNone, kStartOutside, kGoalOutside, kStartOccupied, kGoalOccupied, kNoPath, kCancelled};
@@ -46,6 +50,11 @@ public:
 
 struct PlanStats
 {
+  bool fallback_used{false};      // the EMRA leader did not pass the final check (or optimisation was off)
+  double voronoi_time_s{0};       // filled by the caller that builds the Voronoi field
+  CostTerms seed_terms, final_terms;
+  std::vector<double> history;    // leader cost per iteration (index 0 = initial population)
+  int t_max{0};                   // T_max after the adaptive shrink (tau = iteration / t_max)
   std::string source;             // emra | emra_scaled | spline_seed | seed_polyline (fallback only) | trivial
   double seed_time_s{0}, emra_time_s{0}, total_time_s{0};
   int iterations{0}, evaluations{0};
@@ -60,6 +69,7 @@ struct PlanResult
 {
   std::vector<Vec2> path;         // dense, validated
   std::vector<Vec2> seed;         // string-pulled seed polyline
+  std::vector<Vec2> ctrl;         // B-spline control points (start, interior..., goal) of the returned path, if any
   PlanStats stats;
 };
 

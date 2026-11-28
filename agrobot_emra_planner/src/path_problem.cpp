@@ -55,21 +55,26 @@ inline double cellCost01(const GridView & g, double x, double y)
 }
 }  // namespace
 
-double scoreDense(const GridView & g, const std::vector<Vec2> & d, Vec2 start, const CostParams & cp)
+CostTerms termsDense(const GridView & g, const std::vector<Vec2> & d, Vec2 start, const CostParams & cp)
 {
-  if (d.size() < 2) {return 0.0;}
+  CostTerms t;
+  if (d.size() < 2) {return t;}
   const double c0 = g.clearanceEst(start.x, start.y);
   const double d_des = cp.safe_radius + cp.desired_extra;
-  double len = 0, smooth = 0, curv = 0, clear = 0, cst = 0, vor = 0;
+  const double d_req = cp.safe_radius + cp.opt_margin;
   for (size_t i = 1; i < d.size(); ++i) {
     const double ds = dist(d[i - 1], d[i]);
-    len += ds;
+    t.length += ds;
     const double cl = g.clearanceEst(d[i].x, d[i].y);
-    double req = d_des;
-    if (dist(d[i], start) <= cp.escape_dist) {req = std::min(req, std::max(0.0, c0));}
-    clear += std::pow(std::max(0.0, req - cl), 2) * ds;
-    cst += cellCost01(g, d[i].x, d[i].y) * ds;
-    vor += g.voronoiEst(d[i].x, d[i].y) * ds;
+    double req = d_des, rq = d_req;
+    if (dist(d[i], start) <= cp.escape_dist) {
+      req = std::min(req, std::max(0.0, c0));
+      rq = std::min(rq, std::max(0.0, c0 - 0.03));
+    }
+    t.clearance += std::pow(std::max(0.0, req - cl), 2) * ds;
+    t.collision += std::max(0.0, rq - cl) * ds;
+    t.cost += cellCost01(g, d[i].x, d[i].y) * ds;
+    t.voronoi += (cp.inflation_cost ? cellCost01(g, d[i].x, d[i].y) : g.voronoiEst(d[i].x, d[i].y)) * ds;
     if (i + 1 < d.size()) {
       const double ds2 = dist(d[i], d[i + 1]);
       if (ds > 1e-9 && ds2 > 1e-9) {
@@ -77,14 +82,20 @@ double scoreDense(const GridView & g, const std::vector<Vec2> & d, Vec2 start, c
         const double h2 = std::atan2(d[i + 1].y - d[i].y, d[i + 1].x - d[i].x);
         const double th = wrap(h2 - h1);
         const double dsm = 0.5 * (ds + ds2);
-        smooth += th * th / dsm;
+        t.bending += th * th / dsm;
         const double over = std::max(0.0, std::abs(th) / dsm - cp.max_curvature);
-        curv += over * over * dsm;
+        t.curvature += over * over * dsm;
       }
     }
   }
-  return cp.w_len * len + cp.w_smooth * smooth + cp.w_curv * curv + cp.w_clear * clear + cp.w_cost * cst +
-         cp.w_voronoi * vor;
+  t.total = cp.w_len * t.length + cp.w_smooth * t.bending + cp.w_curv * t.curvature + cp.w_clear * t.clearance +
+    cp.w_cost * t.cost + cp.w_voronoi * t.voronoi;
+  return t;
+}
+
+double scoreDense(const GridView & g, const std::vector<Vec2> & d, Vec2 start, const CostParams & cp)
+{
+  return termsDense(g, d, start, cp).total;
 }
 
 PathProblem::PathProblem(
@@ -121,6 +132,15 @@ void PathProblem::controlPoints(const double * x, double * cx, double * cy) cons
   cx[n_int_ + 1] = goal_.x; cy[n_int_ + 1] = goal_.y;
 }
 
+std::vector<Vec2> PathProblem::controlPolygon(const double * x) const
+{
+  double cx[40], cy[40];
+  controlPoints(x, cx, cy);
+  std::vector<Vec2> v(n_int_ + 2);
+  for (int k = 0; k < n_int_ + 2; ++k) {v[k] = {cx[k], cy[k]};}
+  return v;
+}
+
 Evaluation PathProblem::evaluate(const double * x) const
 {
   double cx[40], cy[40];
@@ -155,7 +175,6 @@ Evaluation PathProblem::evaluate(const double * x) const
     smooth += (ax * ax + ay * ay) * inv_h3 * basis_.du * wgt;
     const double over = std::max(0.0, std::min(kappa, 1e3) - cp_.max_curvature);
     curv += over * over * ds_param;
-    vor += g_.voronoiEst(X, Y) * ds_param;
 
     const double cl = g_.clearanceEst(X, Y);
     double req = d_req, des = d_des;
@@ -165,11 +184,9 @@ Evaluation PathProblem::evaluate(const double * x) const
     }
     if (cl < req) {viol += (req - cl + 0.01) * std::max(ds, 1e-3);}
     clear += std::pow(std::max(0.0, des - cl), 2) * ds_param;
-    int ccx, ccy;
-    if (g_.worldToCell(X, Y, ccx, ccy)) {
-      const uint8_t c = g_.cost[g_.idx(ccx, ccy)];
-      cst += ((c == kCostUnknown) ? 0.5 : c / 252.0) * ds_param;
-    }
+    const double c01 = cellCost01(g_, X, Y);
+    cst += c01 * ds_param;
+    vor += (cp_.inflation_cost ? c01 : g_.voronoiEst(X, Y)) * ds_param;
   }
   Evaluation e;
   e.cost = cp_.w_len * len + cp_.w_smooth * smooth + cp_.w_curv * curv + cp_.w_clear * clear +

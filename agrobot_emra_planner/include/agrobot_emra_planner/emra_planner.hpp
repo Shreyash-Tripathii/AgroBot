@@ -36,7 +36,19 @@ private:
   // Returns false if start or goal lies outside the costmap.
   bool snapshot(Vec2 start, Vec2 goal, double margin_m, bool whole_map, GridView & g, PlanError & err);
 
+  // (Re)reads every parameter. Called from configure() and at the start of each createPlan(), so
+  // `ros2 param set /planner_server <name>.<param> <value>` takes effect on the next plan (used by the
+  // experiments to sweep parameters and seeds without restarting Nav2).
+  void loadParams();
+  // One JSON file per createPlan() call when `log_dir` is set. `r` is null for failed calls.
+  void writeLog(
+    const PlanResult * r, bool success, const std::string & reason, Vec2 start, Vec2 goal,
+    double snap_ms, double voronoi_ms, double wall_ms);
+
   rclcpp_lifecycle::LifecycleNode::WeakPtr node_;
+  std::string log_dir_;
+  long log_counter_{0};
+  PlanParams last_params_;
   rclcpp::Logger logger_{rclcpp::get_logger("EmraPlanner")};
   rclcpp::Clock::SharedPtr clock_;
   std::string name_, global_frame_;

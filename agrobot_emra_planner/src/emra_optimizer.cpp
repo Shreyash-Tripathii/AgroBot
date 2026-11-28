@@ -75,54 +75,109 @@ EmraResult emraOptimize(
   std::vector<Evaluation> En(P);
   int stall = 0;
   const double TWO_PI = 6.283185307179586;
+  const bool standard = p.method == Method::kEmra || p.method == Method::kMra;   // MRA-family update
+  // PSO personal bests
+  std::vector<std::vector<double>> PB;
+  std::vector<Evaluation> PE;
+  if (p.method == Method::kPso) {PB = X; PE = E;}
+  R.t_max = Tmax;
+  R.history.push_back(leader_e.cost);
 
   int t = 0;
   for (; t < Tmax; ++t) {
     if (cancel && cancel()) {R.cancelled = true; break;}
     if (elapsed() > p.max_time_s) {break;}
     const double tt = static_cast<double>(t) / Tmax;
-    const double a = 2.0 * (1.0 - tt);                       // Eq. 2
+    const double a = 2.0 * (1.0 - tt);                       // Eq. 2 (also WOA / GWO "a")
+
+    // GWO: the three best wolves of the current population (alpha, beta, delta)
+    int gi[3] = {0, 0, 0};
+    if (p.method == Method::kGwo) {
+      std::vector<int> idx(P);
+      for (int i = 0; i < P; ++i) {idx[i] = i;}
+      std::partial_sort(idx.begin(), idx.begin() + 3, idx.end(), [&](int x, int y) {return better(E[x], E[y]);});
+      for (int k = 0; k < 3; ++k) {gi[k] = idx[k];}
+    }
 
     for (int i = 0; i < P; ++i) {
-      const double l = U(rng);
-      int rnd = static_cast<int>(U(rng) * P) % P;
-      if (rnd == i) {rnd = (rnd + 1) % P;}
-      double bp = 0.0;
-      for (int j = 0; j < dim; ++j) {
-        const double r = U(rng);
-        double K;
-        if (tt < 0.3) {                                      // Eq. 7  (early exploration)
-          K = (2.0 * a * r - a) * (1.0 - tt) + 0.1 * N01(rng);
-        } else if (tt < 0.7) {                               // Eq. 8  (balanced)
-          K = (2.0 * a * r - a) * std::exp(-tt / 10.0);
-        } else {                                             // Eq. 9  (exploitation)
-          K = 0.5 * (2.0 * a * r - a);
+      pen[i] = 0.0;
+      if (standard) {
+        const double l = U(rng);
+        int rnd = static_cast<int>(U(rng) * P) % P;
+        if (rnd == i) {rnd = (rnd + 1) % P;}
+        double bp = 0.0;
+        for (int j = 0; j < dim; ++j) {
+          const double r = U(rng);
+          double K;
+          if (p.k_mra) {                                     // MRA Eq. 1: K = 2ar - a
+            K = 2.0 * a * r - a;
+          } else if (tt < 0.3) {                             // Eq. 7  (early exploration)
+            K = (2.0 * a * r - a) * (1.0 - tt) + p.phase1_noise * N01(rng);
+          } else if (tt < 0.7) {                             // Eq. 8  (balanced)
+            K = (2.0 * a * r - a) * std::exp(-tt / 10.0);
+          } else {                                           // Eq. 9  (exploitation)
+            K = 0.5 * (2.0 * a * r - a);
+          }
+          K = std::clamp(K, -2.0, 2.0);
+          const double C = 2.0 * U(rng);                     // Eq. 6
+          double nv;
+          if (std::abs(K) >= 1.0) {                          // exploration: Eq. 3, D = D + V
+            double v = K * V[i][j] + U(rng) * (X[rnd][j] - X[i][j]);
+            v = std::clamp(v, -vmax[j], vmax[j]);
+            V[i][j] = v;
+            nv = X[i][j] + v;
+          } else {                                           // exploitation: Eqs. 4-5
+            const double A = std::abs(C * leader[j] - X[i][j]);
+            nv = leader[j] * std::sin(TWO_PI * l) - K * A;
+          }
+          // Eq. 10 bound penalty (pre-clamp), then clamp (Algorithm 2 line 21)
+          bp += std::pow(std::max(0.0, nv - ub[j]), 2) + std::pow(std::max(0.0, lb[j] - nv), 2);
+          Xn[i][j] = std::clamp(nv, lb[j], ub[j]);
         }
-        K = std::clamp(K, -2.0, 2.0);
-        const double C = 2.0 * U(rng);                       // Eq. 6
-        double nv;
-        if (std::abs(K) >= 1.0) {                            // exploration: Eq. 3, D = D + V
-          double v = K * V[i][j] + U(rng) * (X[rnd][j] - X[i][j]);
+        pen[i] = bp;
+      } else if (p.method == Method::kPso) {
+        for (int j = 0; j < dim; ++j) {
+          double v = p.pso_w * V[i][j] + p.pso_c1 * U(rng) * (PB[i][j] - X[i][j]) +
+            p.pso_c2 * U(rng) * (leader[j] - X[i][j]);
           v = std::clamp(v, -vmax[j], vmax[j]);
           V[i][j] = v;
-          nv = X[i][j] + v;
-        } else {                                             // exploitation: Eqs. 4-5
-          const double A = std::abs(C * leader[j] - X[i][j]);
-          nv = leader[j] * std::sin(TWO_PI * l) - K * A;
+          Xn[i][j] = std::clamp(X[i][j] + v, lb[j], ub[j]);
         }
-        // Eq. 10 bound penalty (pre-clamp), then clamp (Algorithm 2 line 21)
-        bp += std::pow(std::max(0.0, nv - ub[j]), 2) + std::pow(std::max(0.0, lb[j] - nv), 2);
-        Xn[i][j] = std::clamp(nv, lb[j], ub[j]);
+      } else if (p.method == Method::kGwo) {
+        for (int j = 0; j < dim; ++j) {
+          double sum = 0.0;
+          for (int k = 0; k < 3; ++k) {
+            const double A = 2.0 * a * U(rng) - a, C = 2.0 * U(rng);
+            const double lj = X[gi[k]][j];
+            sum += lj - A * std::abs(C * lj - X[i][j]);
+          }
+          Xn[i][j] = std::clamp(sum / 3.0, lb[j], ub[j]);
+        }
+      } else {                                               // WOA
+        const double pr = U(rng), A = 2.0 * a * U(rng) - a, C = 2.0 * U(rng), l = 2.0 * U(rng) - 1.0;
+        int rnd = static_cast<int>(U(rng) * P) % P;
+        for (int j = 0; j < dim; ++j) {
+          double nv;
+          if (pr < 0.5) {
+            const double ref = (std::abs(A) < 1.0) ? leader[j] : X[rnd][j];
+            nv = ref - A * std::abs(C * ref - X[i][j]);
+          } else {
+            nv = std::abs(leader[j] - X[i][j]) * std::exp(p.woa_b * l) * std::cos(TWO_PI * l) + leader[j];
+          }
+          Xn[i][j] = std::clamp(nv, lb[j], ub[j]);
+        }
       }
-      pen[i] = bp;
     }
     evalBatch(Xn, En);
     for (int i = 0; i < P; ++i) {
       En[i].cost += p.bound_penalty_weight * pen[i];
-      if (!p.greedy_selection || !better(E[i], En[i])) {
-        X[i] = Xn[i]; E[i] = En[i];
+      if (standard) {
+        if (!p.greedy_selection || !better(E[i], En[i])) {X[i] = Xn[i]; E[i] = En[i];}
+      } else {
+        X[i] = Xn[i]; E[i] = En[i];                          // PSO / GWO / WOA move unconditionally
+        if (p.method == Method::kPso && better(E[i], PE[i])) {PB[i] = X[i]; PE[i] = E[i];}
       }
-      if (better(E[i], leader_e)) {
+      if (better(E[i], leader_e)) {                          // strict: the leader only ever improves
         leader = X[i]; leader_e = E[i]; stall = -1;
       }
     }

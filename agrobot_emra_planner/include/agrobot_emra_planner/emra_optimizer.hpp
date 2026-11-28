@@ -26,8 +26,18 @@ inline bool better(const Evaluation & a, const Evaluation & b)
   return a.violation < b.violation;
 }
 
+// Population-based optimisers sharing encoding, bounds, seeds, fitness (Deb's rules), budget and
+// stall rule. kEmra is the paper's algorithm and the default; kMra is the original Mud Ring Algorithm
+// (same loop, K = 2ar - a); PSO / GWO / WOA are standard textbook versions used as baselines.
+enum class Method {kEmra, kMra, kPso, kGwo, kWoa};
+
 struct EmraParams
 {
+  Method method{Method::kEmra};
+  bool k_mra{false};            // k_schedule: false = EMRA Eqs. 7-9, true = MRA Eq. 1 (K = 2ar - a)
+  double phase1_noise{0.1};     // std-dev factor of the Gaussian noise in Eq. 7 (0 removes it)
+  double pso_w{0.7}, pso_c1{1.5}, pso_c2{1.5};   // PSO inertia / cognitive / social
+  double woa_b{1.0};            // WOA spiral constant
   int pop_size{30};
   int max_iterations{150};     // T_max
   int stall_iterations{40};    // early stop when the leader has not improved
@@ -50,7 +60,8 @@ struct EmraResult
   int evaluations{0};
   double elapsed_s{0.0};
   bool cancelled{false};
-  std::vector<double> history;   // leader cost per iteration
+  std::vector<double> history;   // leader cost: [0] = initial population, then once per iteration
+  int t_max{0};                  // T_max used for tau = t / T_max (after the adaptive shrink)
 };
 
 using ObjectiveFn = std::function<Evaluation(const double *)>;
