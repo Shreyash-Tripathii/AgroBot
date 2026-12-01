@@ -40,7 +40,6 @@ DEFAULT_WATCH = [
     'EKF odometry|/odometry/filtered|nav_msgs/msg/Odometry|50|true',
     'Joint states|/joint_states|sensor_msgs/msg/JointState|50|true',
     'IMU absolute|/imu/data_mag|sensor_msgs/msg/Imu|5|false',
-    'GPS fix|/gps/fix|sensor_msgs/msg/NavSatFix|5|false',
     'Arm camera|/camera/image_raw|sensor_msgs/msg/Image|15|false',
 ]
 

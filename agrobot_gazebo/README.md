@@ -31,7 +31,6 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 | BNO085 (`imu_game`, `imu_mag`) | gz IMU sensors with the same names → same ros2_control state interfaces → same broadcasters (`/imu/data_game` 50 Hz, `/imu/data_mag` 5 Hz) |
 | yaw → fuzzy scheduler → diff drive | yaw → diff drive (`config/controllers_sim.yaml`; the scheduler tunes the ESP32's motor PID, which Gazebo does not have) |
 | RPLidar + arm mask | gz `gpu_lidar` → `/scan_raw` → the **same** `laser_filter.yaml` chain → `/scan` |
-| u-blox GPS | gz `navsat` → `/gps/fix` |
 | (arm-tip camera) | gz RGB camera 640×480 @ 15 Hz → `/camera/image_raw`, `/camera/camera_info`, frame `camera_optical_frame` |
 | EKF | `agrobot_bringup/config/ekf.yaml`, `use_sim_time` |
 
@@ -44,11 +43,9 @@ Everything runs on `/clock`. Launch arguments: `world`, `use_arm`, `use_ekf`, `m
 ros2 launch agrobot_navigation autonomy.launch.py mode:=mapping sim:=true             # SLAM
 ros2 launch agrobot_navigation autonomy.launch.py explore:=true sim:=true             # autonomous
 ros2 launch agrobot_navigation autonomy.launch.py mode:=localization sim:=true        # AMCL
-ros2 launch agrobot_navigation autonomy.launch.py mode:=gps sim:=true                 # GPS + navsat
 ```
 
-`sim:=true` keeps maps in `agrobot_navigation/maps/sim/` (the real robot's maps are untouched),
-skips the u-blox driver and applies `agrobot_navigation/config/sim_overrides.yaml`.
+`sim:=true` keeps maps in `agrobot_navigation/maps/sim/` (the real robot's maps are untouched).
 
 ## MoveIt (arm planning)
 
@@ -63,7 +60,7 @@ Details: `agrobot_moveit_config/README.md`.
 
 ```bash
 python3 scripts/generate_field_world.py --out worlds/agro_field.sdf --seed 7 \
-    --rows 6 --plants 12 --row-spacing 0.75 --plant-spacing 0.6 --lat 26.8467 --lon 80.9462
+    --rows 6 --plants 12 --row-spacing 0.75 --plant-spacing 0.6
 ```
 
 Crop rows run along +x from x = 2 m; the robot spawns in the headland at the origin. Each plant
@@ -80,8 +77,8 @@ segmentation / bounding-box camera can later provide ground truth for an OpenCV 
   Suggested camera poses (yaw, shoulder, wrist): home `0 0 0` (forward, horizon), look down at the
   crop `0 0 0.55`. Do **not** use a large shoulder+wrist sum (e.g. `0.5 0.9`): the camera then
   stares at the robot's own chassis.
-* **Other worlds:** `world:=/path/to/world.sdf` (needs the Physics/Sensors/Imu/NavSat systems and
-  `<spherical_coordinates>`, see `worlds/empty_test.sdf`).
+* **Other worlds:** `world:=/path/to/world.sdf` (needs the Physics/Sensors/Imu systems, see
+  `worlds/empty_test.sdf`).
 
 ## Notes
 

@@ -29,17 +29,8 @@ HEADER = """<?xml version="1.0"?>
       <render_engine>ogre2</render_engine>
     </plugin>
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
-    <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
 
     <gravity>0 0 -9.81</gravity>
-    <spherical_coordinates>
-      <surface_model>EARTH_WGS84</surface_model>
-      <world_frame_orientation>ENU</world_frame_orientation>
-      <latitude_deg>{lat}</latitude_deg>
-      <longitude_deg>{lon}</longitude_deg>
-      <elevation>10.0</elevation>
-      <heading_deg>0</heading_deg>
-    </spherical_coordinates>
 
     <scene>
       <ambient>0.55 0.55 0.55 1</ambient>
@@ -103,13 +94,11 @@ def main():
     p.add_argument('--mix', type=float, default=0.15, help='chance a plant is a different crop')
     p.add_argument('--gap', type=float, default=0.05, help='chance a plant is missing')
     p.add_argument('--seed', type=int, default=7)
-    p.add_argument('--lat', type=float, default=26.8467)
-    p.add_argument('--lon', type=float, default=80.9462)
     a = p.parse_args()
     rnd = random.Random(a.seed)
 
     out = [HEADER.format(args=' '.join(f'{k}={v}' for k, v in sorted(vars(a).items())),
-                         name=a.name, lat=a.lat, lon=a.lon)]
+                         name=a.name)]
 
     # ---- crop rows --------------------------------------------------------
     length = (a.plants - 1) * a.plant_spacing

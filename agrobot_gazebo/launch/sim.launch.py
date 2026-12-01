@@ -11,7 +11,7 @@ What runs (names, topics and frames match hardware.launch.py + laser.launch.py):
   gz sim + world         gz_ros2_control (GazeboSimSystem) hosts the controller manager
   controllers            joint_state_broadcaster, imu_game/imu_mag broadcasters,
                          [agrobot_base_controller <- yaw_heading_controller] chain, arm controllers
-  sensors -> ROS         /scan_raw (-> box filter -> /scan), /gps/fix, /camera/image_raw,
+  sensors -> ROS         /scan_raw (-> box filter -> /scan), /camera/image_raw,
                          /camera/camera_info, /clock; IMUs via ros2_control like the real BNO085
   localisation           robot_localization EKF (same ekf.yaml)
 

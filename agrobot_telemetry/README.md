@@ -7,7 +7,7 @@ same `ROS_DOMAIN_ID` / DDS settings on the PC and the RPi.
 | | RViz (`telemetry.launch.py`) | Foxglove Studio (`foxglove.launch.py`) |
 |---|---|---|
 | Best for | arm motion planning (drag the camera marker), Nav2 goals | live plots, health, drive pad, remote viewing, recording |
-| Shows | map, scan, camera, robot, MoveIt planning | all of that plus plots, diagnostics, logs, GPS map |
+| Shows | map, scan, camera, robot, MoveIt planning | all of that plus plots, diagnostics, logs |
 
 ## Foxglove Studio
 
@@ -32,11 +32,11 @@ Studio use the *Layouts* menu (top right) → *Import from file…* and pick one
 
 `autonomy_manager` (started by `foxglove.launch.py`, `autonomy_manager:=false` to skip) runs
 `agrobot_navigation/autonomy.launch.py` for you. Buttons: **Explore** (mapping + frontier explorer),
-**Mapping**, **Localization**, **GPS**, and **Shut down autonomy** (Ctrl-C, so mapping still saves its
+**Mapping**, **Localization**, and **Shut down autonomy** (Ctrl-C, so mapping still saves its
 map; a button for another mode first shuts the running one down). Panels: state + mode indicators, the
 lifecycle state of every lifecycle node it started (`active` green, `inactive` / `unconfigured` yellow,
 missing red), diagnostics of the whole launch (one entry per node, plus the launch itself) and its live
-log. Services: `/autonomy_manager/{start_explore,start_mapping,start_localization,start_gps,stop}`;
+log. Services: `/autonomy_manager/{start_explore,start_mapping,start_localization,stop}`;
 parameters `map_name`, `extra_args` (e.g. `use_emra:=true`), `sim`.
 
 ### LiDAR control (Engineering layout, bottom right)
@@ -105,7 +105,7 @@ MoveIt's `move_group`; neither starts an RViz any more. On the real robot, use t
 
 | Group | Displays |
 |---|---|
-| Robot | RobotModel (arm included), TF (off), EKF odometry trail, wheel odometry (off), GPS and global-EKF odometry (off, for `mode:=gps`) |
+| Robot | RobotModel (arm included), TF (off), EKF odometry trail, wheel odometry (off) |
 | Sensors | LaserScan `/scan` (arm masked), raw `/scan_raw` (off), the arm camera `/camera/image_raw` (own image panel) |
 | Navigation | `/map`, local costmap, global costmap (off), global + local plan, footprint, AMCL particles, AMCL pose (off) |
 | Arm (MoveIt) | MotionPlanning display + panel: Plan & Execute, named poses, trajectory slider, **drag the camera marker** (Interact tool) |
@@ -128,4 +128,4 @@ Fixed frame is `odom` (always present). Map-frame data appears once SLAM or AMCL
 * Layout is yours to change: edit in RViz and *File → Save Config As*, then run with
   `rviz_config:=/path/to/my.rviz`.
 * The IMU has no stock RViz display here (`rviz_imu_plugin` is not installed); orientation shows in the
-  EKF odometry arrows and the robot model. GPS satellite views remain `mapviz_display.launch.py`.
+  EKF odometry arrows and the robot model.

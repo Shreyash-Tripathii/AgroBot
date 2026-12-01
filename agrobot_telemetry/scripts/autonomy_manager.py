@@ -3,10 +3,10 @@
 autonomy_manager: start, switch and shut down agrobot_navigation's autonomy.launch.py from a service call
 (Foxglove buttons), and report what is going on inside it.
 
-  /autonomy_manager/start_explore | start_mapping | start_localization | start_gps | stop   std_srvs/Trigger
+  /autonomy_manager/start_explore | start_mapping | start_localization | stop   std_srvs/Trigger
         a start_* while another mode runs first shuts that one down (mapping saves its map on the way)
   /autonomy_manager/state    std_msgs/String   stopped | starting | running | stopping | crashed
-  /autonomy_manager/mode     std_msgs/String   explore | mapping | localization | gps | none
+  /autonomy_manager/mode     std_msgs/String   explore | mapping | localization | none
   /autonomy_manager/log      rcl_interfaces/Log  everything the launch prints (transient_local, 300 lines)
   /diagnostics               hardware_id "nav_launch"     "Autonomy launch" + one entry per ROS node it started
                              hardware_id "nav_lifecycle"  lifecycle state of every lifecycle node in it
@@ -38,7 +38,7 @@ PROC_TAG = re.compile(r'^\[([\w.\-]+?)(?:-\d+)?\]\s*')       # "[controller_serv
 LEVEL_TAG = re.compile(r'^\[(DEBUG|INFO|WARN|ERROR|FATAL)\]\s*(?:\[[\d.]+\]\s*)?(?:\[[^\]]+\]:\s*)?')
 IGNORE_NODES = re.compile(r'(^/?_)|ros2cli|launch_ros|transform_listener_impl|rviz|foxglove|autonomy_manager|arm_commander|'
                           r'lidar_manager|telemetry_monitor|daemon')
-MODES = ('explore', 'mapping', 'localization', 'gps')
+MODES = ('explore', 'mapping', 'localization')
 STATE_LEVEL = {'active': DiagnosticStatus.OK, 'inactive': DiagnosticStatus.WARN,
                'unconfigured': DiagnosticStatus.WARN, 'finalized': DiagnosticStatus.ERROR}
 
