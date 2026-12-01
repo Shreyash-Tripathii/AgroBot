@@ -13,7 +13,7 @@ or open Studio on ws://<host>:8765 from another PC when address/port are reachab
 Starts
   foxglove_bridge   ROS 2 <-> Foxglove websocket (topics, TF, parameters, services, /cmd_vel publish)
   arm_commander     /arm_commander/{plan,execute,stop,status}: MoveIt as services (Arm Planner panel)
-  autonomy_manager  /autonomy_manager/*: start / stop autonomy.launch.py (explore, mapping, localization, gps)
+  autonomy_manager  /autonomy_manager/*: start / stop autonomy.launch.py (explore, mapping, localization)
   telemetry_monitor /diagnostics + /telemetry/* (system health, sensor rates, controller states)
 """
 import os

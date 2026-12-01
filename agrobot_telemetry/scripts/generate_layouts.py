@@ -27,7 +27,6 @@ TOPIC_TYPES = {
     '/agrobot_base_controller/odom': 'nav_msgs/msg/Odometry',
     '/imu/data_game': 'sensor_msgs/msg/Imu',
     '/imu/data_mag': 'sensor_msgs/msg/Imu',
-    '/gps/fix': 'sensor_msgs/msg/NavSatFix',
     '/scan': 'sensor_msgs/msg/LaserScan',
     '/scan_raw': 'sensor_msgs/msg/LaserScan',
     '/camera/image_raw/compressed': 'sensor_msgs/msg/CompressedImage',
@@ -235,10 +234,9 @@ def engineering():
                               'nameFilter': {}, 'foxglovePanelTitle': 'sllidar_node log'},
     }
     cfg.update({k: v for k, v in autonomy_panels(ids).items() if k in {ids[b] for b in BUTTON_KEYS}})
-    # small autonomy launcher (where the arm tracking error plot was): 4 modes + shut down
+    # small autonomy launcher (where the arm tracking error plot was): 3 modes + shut down
     launcher = split('column', split('row', ids['CallService:explore'], ids['CallService:mapping'], 50),
-                     split('column', split('row', ids['CallService:localization'], ids['CallService:gps'], 50),
-                           ids['CallService:auto_stop'], 50), 34)
+                     split('column', ids['CallService:localization'], ids['CallService:auto_stop'], 50), 34)
     row1 = split('row', ids['Plot:wheels'], split('row', ids['Plot:armpos'], launcher, 50), 33)
     # TF tree spans two cells (where the two IMU plots were); EKF position stays in the third
     row2 = split('row', ids['TransformTree:tf'], ids['Plot:odom'], 66)
@@ -252,17 +250,17 @@ def engineering():
             'playbackConfig': {'speed': 1}, 'layout': layout}
 
 
-BUTTON_KEYS = ('CallService:explore', 'CallService:mapping', 'CallService:localization', 'CallService:gps',
+BUTTON_KEYS = ('CallService:explore', 'CallService:mapping', 'CallService:localization',
                'CallService:auto_stop')
 AUTONOMY_KEYS = ('Indicator:state', 'Indicator:mode', 'CallService:explore', 'CallService:mapping',
-                 'CallService:localization', 'CallService:gps', 'CallService:auto_stop', 'DiagnosticSummary:lifecycle',
+                 'CallService:localization', 'CallService:auto_stop', 'DiagnosticSummary:lifecycle',
                  'DiagnosticSummary:launch', 'RosOut:autonomy')
 
 
 def autonomy_panels(ids):
     """Config of every autonomy-control panel (buttons, indicators, lifecycle / launch diagnostics, log)."""
-    modes = [('explore', 'Explore'), ('mapping', 'Mapping'), ('localization', 'Localization'), ('gps', 'GPS')]
-    colors = {'explore': '#2563eb', 'mapping': '#7c3aed', 'localization': '#0d9488', 'gps': '#d97706'}
+    modes = [('explore', 'Explore'), ('mapping', 'Mapping'), ('localization', 'Localization')]
+    colors = {'explore': '#2563eb', 'mapping': '#7c3aed', 'localization': '#0d9488'}
     cfg = {
         ids['Indicator:state']: {
             'path': '/autonomy_manager/state.data', 'style': 'background', 'fallbackColor': '#6b7280',
@@ -297,10 +295,10 @@ def autonomy_panels(ids):
 
 def autonomy():
     """Navigation dashboard: map + costmaps + plans (click to set a goal), manual drive / e-stop, speed
-    plots, GPS track, and everything about autonomy.launch.py: mode buttons, state, per-node lifecycle,
+    plots, and everything about autonomy.launch.py: mode buttons, state, per-node lifecycle,
     launch diagnostics and its live log."""
     ids = {k: pid(*k.split(':')) for k in (
-        ('3D:map', 'Teleop:drive', 'Plot:speed', 'Plot:yaw', 'map:gps') + AUTONOMY_KEYS)}
+        ('3D:map', 'Teleop:drive', 'Plot:speed', 'Plot:yaw') + AUTONOMY_KEYS)}
     nav3d = panel_3d()
     nav3d['cameraState'].update({'distance': 16, 'phi': 28, 'thetaOffset': 0})
     nav3d['topics']['/global_costmap/costmap']['visible'] = True
@@ -320,20 +318,18 @@ def autonomy():
             ('cmd_vel', '/cmd_vel.angular.z'), ('IMU gyro', '/imu/data_game.angular_velocity.z'),
             ('EKF', '/odometry/filtered.twist.twist.angular.z')],
             y_min=-2.5, y_max=2.5, window=20),
-        ids['map:gps']: {'layer': 'map', 'zoomLevel': 18, 'followTopic': '/gps/fix',
-                         'topicColors': {'/gps/fix': '#ff5252'}, 'foxglovePanelTitle': 'GPS track'},
     }
     cfg.update(autonomy_panels(ids))
     modes = split('row', ids['CallService:explore'],
                   split('row', ids['CallService:mapping'],
-                        split('row', ids['CallService:localization'], ids['CallService:gps'], 50), 33), 25)
+                        ids['CallService:localization'], 50), 33)
     state = split('row', ids['Indicator:state'], ids['Indicator:mode'], 55)
     control = split('column', state, split('column', modes, ids['CallService:auto_stop'], 58), 15)
     right = split('column', control,
                   split('column', ids['DiagnosticSummary:lifecycle'],
                         split('column', ids['DiagnosticSummary:launch'], ids['RosOut:autonomy'], 40), 34), 22)
     bottom = split('row', ids['Teleop:drive'],
-                   split('row', ids['Plot:speed'], split('row', ids['Plot:yaw'], ids['map:gps'], 50), 50), 18)
+                   split('row', ids['Plot:speed'], ids['Plot:yaw'], 50), 18)
     left = split('column', ids['3D:map'], bottom, 68)
     layout = split('row', left, right, 60)
     return {'configById': cfg, 'globalVariables': {}, 'userNodes': {},

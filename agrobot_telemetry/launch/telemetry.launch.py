@@ -5,7 +5,7 @@ AgroBot telemetry: ONE RViz window for everything, for the simulation and the re
   ros2 launch agrobot_telemetry telemetry.launch.py sim:=true   # next to agrobot_gazebo sim.launch.py
   ros2 launch agrobot_telemetry telemetry.launch.py             # next to hardware.launch.py (on a PC)
 
-Shows: robot + arm model, EKF/wheel/GPS odometry, lidar, the arm camera, SLAM/AMCL map, costmaps,
+Shows: robot + arm model, EKF/wheel odometry, lidar, the arm camera, SLAM/AMCL map, costmaps,
 plans, AMCL particles, the Navigation 2 panel (goals, waypoints, cancel) and the MoveIt
 MotionPlanning display (plan/execute, named poses, drag the camera marker). RViz only: the robot
 side (sim.launch.py or hardware.launch.py) runs ros2_control, the EKF and MoveIt's move_group.

@@ -2,7 +2,7 @@
 <!--
   Gazebo-only additions (included when sim_mode:=true): surface friction and the simulated
   sensors. Every sensor publishes with the SAME frame ids as the real hardware
-  (lidar_link, imu_link, camera_optical_frame, gps_link), so the rest of the stack cannot
+  (lidar_link, imu_link, camera_optical_frame), so the rest of the stack cannot
   tell simulation from the real robot. gz-sim lumps massless fixed-joint links into their
   parent; sensors keep their pose and use gz_frame_id for the message frame.
 -->
@@ -88,16 +88,6 @@
     <gazebo reference="imu_link">
       <xacro:gz_imu name="imu_game"/>
       <xacro:gz_imu name="imu_mag"/>
-    </gazebo>
-
-    <!-- u-blox NEO-M8N replacement -> /gps/fix (needs <spherical_coordinates> in the world) -->
-    <gazebo reference="base_link">
-      <sensor name="gps" type="navsat">
-        <gz_frame_id>gps_link</gz_frame_id>
-        <topic>gps/fix</topic>
-        <update_rate>5</update_rate>
-        <always_on>true</always_on>
-      </sensor>
     </gazebo>
 
     <!-- Arm-tip RGB camera (end effector): 640x480 @ 15 Hz, ~69 deg HFOV -->

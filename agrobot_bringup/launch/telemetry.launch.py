@@ -5,7 +5,7 @@ Telemetry / operator-side launch for the SECOND RPi (the one that is not wired t
   ros2 launch agrobot_bringup telemetry.launch.py
   ros2 launch agrobot_bringup telemetry.launch.py autonomy:=true                 # explore (default)
   ros2 launch agrobot_bringup telemetry.launch.py autonomy:=true mode:=localization map_name:=field1
-  mode:=explore | mapping | localization | gps  (explore = autonomy mapping + explore:=true)
+  mode:=explore | mapping | localization  (explore = autonomy mapping + explore:=true)
 
 DDS discovery is limited to the RPis, so the laptop never joins the ROS graph: it only opens a
 Foxglove Studio websocket to  ws://<this-rpi>:8765 . Everything the Arm Planner panel needs is
@@ -44,8 +44,8 @@ def _include(pkg, name, args=None, condition=None):
 
 def _autonomy(context):
     mode = LaunchConfiguration('mode').perform(context).strip().lower()
-    if mode not in ('explore', 'mapping', 'localization', 'gps'):
-        raise RuntimeError(f"mode:='{mode}' invalid; use explore, mapping, localization or gps")
+    if mode not in ('explore', 'mapping', 'localization'):
+        raise RuntimeError(f"mode:='{mode}' invalid; use explore, mapping or localization")
     if LaunchConfiguration('autonomy').perform(context).strip().lower() not in ('true', '1', 'yes'):
         return []
     return [_include('agrobot_navigation', 'autonomy.launch.py', {
@@ -68,7 +68,7 @@ def generate_launch_description():
         DeclareLaunchArgument('autonomy', default_value='false',
                               description='Also launch agrobot_navigation autonomy.launch.py'),
         DeclareLaunchArgument('mode', default_value='explore',
-                              description='With autonomy:=true: explore | mapping | localization | gps'),
+                              description='With autonomy:=true: explore | mapping | localization'),
         DeclareLaunchArgument('map_name', default_value='',
                               description='Map name for mapping (save) / localization (load); empty = auto'),
 

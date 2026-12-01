@@ -102,52 +102,6 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /agrobot_base_controller/odom
-    - Class: rviz_default_plugins/Odometry
-      Name: GPS odometry (gps mode)
-      Enabled: false
-      Value: false
-      Keep: 200
-      Position Tolerance: 0.05
-      Angle Tolerance: 0.1
-      Covariance:
-        Value: false
-      Shape:
-        Value: Arrow
-        Color: 25; 255; 120
-        Alpha: 1
-        Head Length: 0.12
-        Head Radius: 0.06
-        Shaft Length: 0.2
-        Shaft Radius: 0.02
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /odometry/gps
-    - Class: rviz_default_plugins/Odometry
-      Name: Global EKF (gps mode)
-      Enabled: false
-      Value: false
-      Keep: 200
-      Position Tolerance: 0.05
-      Angle Tolerance: 0.1
-      Covariance:
-        Value: false
-      Shape:
-        Value: Arrow
-        Color: 255; 200; 25
-        Alpha: 1
-        Head Length: 0.12
-        Head Radius: 0.06
-        Shaft Length: 0.2
-        Shaft Radius: 0.02
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /odometry/global
   - Class: rviz_common/Group
     Name: Sensors
     Enabled: true

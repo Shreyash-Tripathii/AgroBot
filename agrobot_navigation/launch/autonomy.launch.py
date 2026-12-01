@@ -6,9 +6,7 @@ Unified master launch file for agrobot_navigation:
   - mode:=mapping       (SLAM Toolbox + auto-save on Ctrl+C)
   - explore:=true       (SLAM Toolbox + Nav2 + Frontier Explorer + auto-save & exit)
   - mode:=localization  (Map Server + AMCL + global_localizer spin + Nav2)
-  - mode:=gps           (u-blox NEO-M8N + navsat_transform + Global EKF + Rolling-Window Nav2)
-  - sim:=true           (Gazebo: use_sim_time, maps in maps/sim/, Gazebo's /gps/fix instead of the
-                         u-blox driver, sim_overrides.yaml for navsat). Combine with any mode:
+  - sim:=true           (Gazebo: use_sim_time, maps in maps/sim/). Combine with any mode:
                          ros2 launch agrobot_gazebo sim.launch.py  +  autonomy.launch.py sim:=true
 """
 
@@ -186,11 +184,6 @@ def launch_setup(context, *args, **kwargs):
 
     nav2_params_path = os.path.join(share_dir, 'config', 'nav2_params.yaml')
     slam_params_path = os.path.join(share_dir, 'config', 'slam_toolbox_params.yaml')
-    rl_params_path = os.path.join(share_dir, 'config', 'dual_ekf_navsat.yaml')
-    ublox_params_path = os.path.join(share_dir, 'config', 'ublox_gps.yaml')
-    sim_params_path = os.path.join(share_dir, 'config', 'sim_overrides.yaml')
-    # Later files win: sim_overrides.yaml adjusts navsat/EKF for Gazebo's ENU world
-    rl_params = [rl_params_path] + ([sim_params_path] if sim else [])
 
     actions = []
 
@@ -334,69 +327,9 @@ def launch_setup(context, *args, **kwargs):
         actions.extend(build_nav2_core_nodes([nav2_params_path], use_sim_time))
         actions.append(TimerAction(period=3.0, actions=[global_localizer_node]))
 
-    # =========================================================================
-    # MODE C: OUTDOOR GPS NAVIGATION (NEO-M8N + NavSat + Global EKF + Nav2)
-    # =========================================================================
-    elif mode == 'gps':
-        actions.append(
-            LogInfo(
-                msg="[Autonomy] Starting OUTDOOR GPS mode (u-blox NEO-M8N + NavSat + Rolling Global Costmap)"
-            )
-        )
-
-        gps_and_ekf_nodes = [] if sim else [
-            # 1. u-blox NEO-M8N UART Driver (in simulation Gazebo publishes /gps/fix itself)
-            Node(
-                package='ublox_gps',
-                executable='ublox_gps_node',
-                name='ublox_gps_node',
-                output='screen',
-                parameters=[ublox_params_path],
-                remappings=[('/fix', '/gps/fix')],
-            ),
-        ]
-        gps_and_ekf_nodes += [
-            # 2. Fallback static TF base_footprint -> gps_link (remove if already in URDF)
-            Node(
-                package='tf2_ros',
-                executable='static_transform_publisher',
-                name='base_to_gps_tf',
-                arguments=['0.0', '0.0', '0.25', '0.0', '0.0', '0.0', 'base_footprint', 'gps_link'],
-            ),
-            # 3. Global EKF (publishes map -> odom)
-            Node(
-                package='robot_localization',
-                executable='ekf_node',
-                name='ekf_filter_node_map',
-                output='screen',
-                parameters=rl_params + [{'use_sim_time': use_sim_time}],
-                remappings=[('odometry/filtered', '/odometry/global')],
-            ),
-            # 4. NavSat Transform (fuses /imu/data_mag + /gps/fix + /odometry/global -> /odometry/gps)
-            Node(
-                package='robot_localization',
-                executable='navsat_transform_node',
-                name='navsat_transform_node',
-                output='screen',
-                parameters=rl_params + [{'use_sim_time': use_sim_time}],
-                remappings=[
-                    ('imu', '/imu/data_mag'),
-                    ('gps/fix', '/gps/fix'),
-                    ('odometry/filtered', '/odometry/global'),
-                    ('odometry/gps', '/odometry/gps'),
-                ],
-            ),
-        ]
-
-        actions.extend(gps_and_ekf_nodes)
-        # Pass rl_params_path SECOND so its rolling-window global_costmap overrides nav2_params.yaml
-        actions.extend(
-            build_nav2_core_nodes([nav2_params_path, rl_params_path], use_sim_time)
-        )
-
     else:
         raise RuntimeError(
-            f"Unknown mode '{mode}'. Valid options: 'mapping', 'localization', or 'gps'."
+            f"Unknown mode '{mode}'. Valid options: 'mapping' or 'localization'."
         )
 
     return actions
@@ -407,7 +340,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'mode',
             default_value='localization',
-            description="Operation mode: 'mapping', 'localization', or 'gps'",
+            description="Operation mode: 'mapping' or 'localization'",
         ),
         DeclareLaunchArgument(
             'map_name',
@@ -429,8 +362,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'sim',
             default_value='false',
-            description='Gazebo simulation: implies use_sim_time, keeps maps in maps/sim/, '
-                        'skips the u-blox driver and applies config/sim_overrides.yaml',
+            description='Gazebo simulation: implies use_sim_time and keeps maps in maps/sim/',
         ),
         OpaqueFunction(function=launch_setup),
     ])

@@ -347,16 +347,6 @@
       "editingMode": false,
       "foxglovePanelTitle": "Localization"
     },
-    "CallService!11648e4": {
-      "serviceName": "/autonomy_manager/start_gps",
-      "requestPayload": "{}",
-      "layout": "vertical",
-      "buttonText": "GPS",
-      "buttonTooltip": "Call /autonomy_manager/start_gps",
-      "buttonColor": "#d97706",
-      "editingMode": false,
-      "foxglovePanelTitle": "GPS"
-    },
     "CallService!a9fb812": {
       "serviceName": "/autonomy_manager/stop",
       "requestPayload": "{}",
@@ -391,12 +381,7 @@
           },
           "second": {
             "direction": "column",
-            "first": {
-              "direction": "row",
-              "first": "CallService!0662a73",
-              "second": "CallService!11648e4",
-              "splitPercentage": 50
-            },
+            "first": "CallService!0662a73",
             "second": "CallService!a9fb812",
             "splitPercentage": 50
           },
