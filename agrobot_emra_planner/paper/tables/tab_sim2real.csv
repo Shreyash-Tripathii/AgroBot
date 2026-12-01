@@ -1,0 +1,13 @@
+env,planner,n_real,n_sim,time_to_goal_real,time_to_goal_sim,time_to_goal_rel_diff_pct,exec_length_real,exec_length_sim,exec_length_rel_diff_pct,mean_abs_omega_real,mean_abs_omega_sim,mean_abs_omega_rel_diff_pct,rms_ang_jerk_real,rms_ang_jerk_sim,rms_ang_jerk_rel_diff_pct,route_real,route_sim
+A,NAVFN,4,6,23.94,36.73,-34.82,5.356,5.695,-5.954,0.4017,0.3769,6.573,4.537,4.733,-4.153,above_L:4,above_L:6
+A,ASEMRA,4,6,29.33,35.03,-16.27,5.977,5.934,0.7223,0.368,0.3398,8.316,5.375,3.95,36.1,below_L:4,below_L:6
+B,NAVFN,4,6,23.8,19.48,22.16,4.353,4.196,3.752,0.3058,0.229,33.55,4.367,4.918,-11.21,below_U:4,below_U:6
+B,ASEMRA,5,6,27.43,22.87,19.94,5.095,4.865,4.738,0.4326,0.2847,51.99,4.201,3.587,17.13,above_U:4; below_U:1,above_U:6
+A,RANKING time_to_goal,,,NAVFN lower (real),ASEMRA lower (sim),DIFFERENT,,,,,,,,,,,
+A,RANKING exec_length,,,NAVFN lower (real),NAVFN lower (sim),match,,,,,,,,,,,
+A,RANKING mean_abs_omega,,,ASEMRA lower (real),ASEMRA lower (sim),match,,,,,,,,,,,
+A,RANKING rms_ang_jerk,,,NAVFN lower (real),ASEMRA lower (sim),DIFFERENT,,,,,,,,,,,
+B,RANKING time_to_goal,,,NAVFN lower (real),NAVFN lower (sim),match,,,,,,,,,,,
+B,RANKING exec_length,,,NAVFN lower (real),NAVFN lower (sim),match,,,,,,,,,,,
+B,RANKING mean_abs_omega,,,NAVFN lower (real),NAVFN lower (sim),match,,,,,,,,,,,
+B,RANKING rms_ang_jerk,,,ASEMRA lower (real),ASEMRA lower (sim),match,,,,,,,,,,,

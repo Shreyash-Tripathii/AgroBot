@@ -1,0 +1,17 @@
+env,term,seed_mean,final_mean,change_pct,n
+A,length,3.584,3.491,-2.588,90
+A,voronoi,0.2124,0.2736,28.81,90
+A,bending,30.59,0.8682,-97.16,90
+A,curvature,19.74,0.0007018,-100,90
+A,clearance,0.00604,0.01075,78,90
+A,cost,0,0,,90
+A,collision,0,0,,90
+A,total,39.05,4.479,-88.53,90
+B,length,5.858,5.523,-5.727,90
+B,voronoi,0.132,0.4418,234.7,90
+B,bending,152.5,3.792,-97.51,90
+B,curvature,104.2,0.001389,-100,90
+B,clearance,0.04014,0.05653,40.82,90
+B,cost,0,0,,90
+B,collision,0,0,,90
+B,total,186.5,8.332,-95.53,90

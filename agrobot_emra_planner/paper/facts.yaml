@@ -1,0 +1,84 @@
+# Filled from the source at tag paper-baseline (b4f2069) unless noted. UNKNOWN = not determinable from the repo.
+ros2_distro: jazzy
+nav2_version: 1.3.13            # ros-jazzy-navigation2 1.3.13
+gazebo: harmonic                # gz-sim 8.15.0 (ros_gz_sim 1.0.24)
+plugin:
+  repo_url: git@github.com:Shreyash-Tripathii/AgroBot.git   # package agrobot_emra_planner; branch paper-experiments
+  class_name: agrobot_emra_planner::EmraPlanner             # nav2_core::GlobalPlanner
+  astar_source: own     # seed_planner.cpp: 8-connected grid A* on a cell-cost multiplier, no corner cutting,
+                        # then line-of-sight string pulling (validated); NOT NavFn/Smac
+  encoding: >
+    cubic B-spline with N interior control points, N = clamp(round(L_seed / control_spacing), 3, max_control_points)
+    (control_spacing 0.75 m, max 24; hard cap 38). Start and goal are fixed end control points. The interior points are
+    placed at equal arc-length fractions of the (Voronoi-centred) A* chain (base_from_chain: true); the decision vector is
+    the 2N displacements of those points, each in [-search_radius, +search_radius] = +-1.0 m.
+  bspline: >
+    degree 3, clamped uniform knots (curve passes through start and goal). Objective samples M = clamp(ceil(1.3*L/0.08)+1,
+    40, 400) points; the returned path is resampled at constant arc length = costmap resolution (0.05 m).
+  fitness_terms:        # J = sum of weighted integrals along the path (arc length s); defaults of emra_overrides.yaml
+    length:     {formula: "L = Int ds", weight: 1.0}
+    bending:    {formula: "Int |r''(s)|^2 ds  (spline bending energy, s ~ h*u, h = L_seed/(n_ctrl-3)); candidates are re-scored with sum(theta^2/ds) on the dense polyline", weight: 0.5, param: w_smoothness (alias w_bend)}
+    curvature:  {formula: "Int max(0, |kappa| - kappa_max)^2 ds", kappa_max: 2.0, weight: 1.0, param: w_curvature (alias w_curv)}
+    voronoi:    {formula: "Int rho_V ds", weight: 2.0, param: w_voronoi}
+    clearance:  {formula: "Int max(0, d_des - d)^2 ds, d = EDT clearance, d_des = safe_radius + desired_extra_clearance = 0.24 + 0.25", weight: 0.5}
+    cost:       {formula: "Int c/252 ds  (Nav2 cell cost, unknown = 0.5)", weight: 0.2}
+    collision:  "not a weighted term: hard constraint through Deb's feasibility rules (see collision_penalty_beta)"
+  voronoi:
+    formula: "rho_V = alpha/(alpha+dO) * dV/(dO+dV) * ((dO-dmax)/dmax)^2 for dO < dmax, else 0  (Dolgov et al. 2010); dO = max(0, EDT - safe_radius), dV = distance to the GVD"
+    alpha: 0.3
+    d_max_m: 1.0                 # metres of body clearance (beyond safe_radius) where the field reaches 0
+    safety_distance_m: 0.24      # rho_V = 1 at the safety limit
+    gvd_method: >
+      ridge cells of the exact feature transform: a free cell is on the GVD when its 4-neighbour's nearest obstacle cell belongs to
+      another 8-connected obstacle cluster, or to the same cluster but >= 2 cells away and seen under an angle > 100 deg
+      (so walls joined round a room still give centre lines, small wall bumps do not). dV = EDT from those cells.
+    source_layer: "Nav2 global costmap snapshot: cells with cost 254 (lethal) and 255 (unknown, when allow_unknown=false). Inflated cells are NOT obstacles. The cropped view border is not an obstacle for the field (it is for clearance)."
+    recompute_on_update: "yes - rebuilt from a fresh costmap snapshot at the start of every createPlan() call (logged as time_voronoi_ms)"
+  astar_edge_cost: >
+    step length * m(cell), m = 1 + w_prox*pen^2 + w_cost*c/252 + lambda*rho_V + (unknown ? 1 : 0), with pen = clamp((safe_radius +
+    0.30 - EDT)/0.30, 0, 1), w_prox = 4.0, w_cost = 0.5, lambda = seed_voronoi_weight = 4.0 (astar_use_voronoi: false sets lambda = 0).
+    Cells closer than safe_radius + 0.75 cell to an obstacle are not traversable (retry with +1.5 cells).
+  control_point_use: "control points lie on the A* chain, which already follows the Voronoi-weighted cost; EMRA then moves them under J, which integrates rho_V along the spline"
+  curvature_penalty: {form: "Int max(0,|kappa|-kappa_max)^2 ds", kappa_max_per_m: 2.0, min_turn_radius_m: 0.5, weight: 1.0}
+  collision_penalty_beta: >
+    no beta. Feasibility is Deb's rule: violation = sum over samples of (d_req - clearance + 0.01)*ds for clearance < d_req = safe_radius + 0.03
+    (relaxed near the start by start_escape_dist 0.5 m); feasible beats infeasible, then lower cost / lower violation. Plus EMRA Eq. 10
+    bound penalty (weight 1.0) on the displacement vector.
+  seeding: >
+    initial population = [zero displacement = the exact A* control points] + [string-pulled polyline as a second individual when base_from_chain]
+    + uniform random displacements within +-init_spread(0.4) of the bounds. No Gaussian cloud around the seed.
+  population_size_n: 30
+  termination: >
+    T_max = max_iterations (400); wall-clock budget max_planning_time = 1.0 s with adaptive_iterations: T_max = clamp(floor((budget - t_pop)/(1.25*t_pop)),
+    min_iterations 20, max_iterations), t_pop = time of the first population evaluation; stops early after stall_iterations (120) without a strict
+    leader improvement; the budget is also checked every iteration. time_budget_ms > 0 overrides: budget = it, max_iterations = 1e5, no stall stop,
+    min_iterations = 3, so the schedule is stretched/compressed to the budget.
+  tau_definition: "iteration-based: tau = t / T_max with T_max after the adaptive shrink (wall-clock only enters through T_max)"
+  eq8_exponent: "exp(-tau/10), i.e. Eq. 8 read as printed: exp(-(t/Tmax)/10); the paper is ambiguous (exp(-10*tau) is the other reading)"
+  elitism_strict: true       # the leader is replaced only when `better()` (Deb) is strictly true
+  final_collision_check_with_astar_fallback: >
+    true. Exact square-vs-circle validator at 2.5 cm sampling (blocked cell / cost >= 253 outside the start zone / clearance < 0.24 + half step).
+    The EMRA leader is checked first; the other candidates (0.7x, 0.4x displacement, A* spline, finer spline, Chaikin-rounded A* polyline) are scored
+    with the dense objective and the best VALIDATED one is returned; raw A* polyline only if none validates. Deviation from the paper text: on failure it
+    returns the best validated A*-derived path, not strictly the raw A* path (documented in NOTES.md).
+  baseline_commit: b4f2069       # tag paper-baseline
+  results_commit: 6ff0d72       # tag paper-results-v1 (local, not pushed)
+robot:
+  model: AgroBot
+  drive: "skid-steer 4 wheels (diff-drive kinematics: wheel_separation 0.22 m, wheel_radius 0.0325 m)"
+  footprint_or_radius_m: "rectangle 0.345 x 0.305 m (+0.01 m padding), half-diagonal 0.23 m; planner safe_radius 0.24 m"
+  max_v_mps: 0.26                # DWB max_vel_x
+  max_w_radps: 1.0               # DWB max_vel_theta (hardware clamp 2.0)
+  lidar: "real: RPLidar (115200 baud, A1-class; exact model UNKNOWN); sim: A1M8-like, 360 samples, 8 Hz, 0.15-12 m, 0.01 resolution, noise as in the URDF"
+  onboard_computer: "Raspberry Pi 4 Model B, 4 GB (telemetry RPi 'brain', runs SLAM/Nav2/autonomy_manager); a second Pi 'agro' runs ros2_control"
+nav2_config:
+  controller_plugin: dwb_core::DWBLocalPlanner   # controller_frequency 12 Hz, xy/yaw goal tolerance 0.25
+  localization: "AMCL (map_server + amcl; global_localizer spin for the global init) ; EKF for odom"
+  global_costmap_resolution_m: 0.05
+  inflation_radius_m: 0.2
+  cost_scaling_factor: 1.5
+  planner_frequency_hz: 1.0      # default Nav2 BT replans at 1 Hz (expected_planner_frequency 1.0 with EMRA; 20 for the stock NavFn config)
+desktop:
+  cpu: "Intel Core i5-12450H (12 threads)"
+  ram_gb: 15
+default_time_budget_ms: 1000     # cap (max_planning_time); typical run time on the desktop 0.12-0.20 s (stall / T_max=400 end it first). Spec suggests 200 - see NOTES.

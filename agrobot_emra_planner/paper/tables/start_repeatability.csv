@@ -1,0 +1,24 @@
+env,planner,trial,start_err_xy_cm,start_err_yaw_deg
+A,ASEMRA,1,16.67,24.37
+A,ASEMRA,2,20.91,16
+A,ASEMRA,3,22.09,20.81
+A,ASEMRA,4,13.05,17.72
+A,ASEMRA,5,16.97,42.82
+A,NAVFN,1,19.64,28.52
+A,NAVFN,2,17.57,25.87
+A,NAVFN,3,11.95,8.123
+A,NAVFN,4,13.33,13.97
+A,NAVFN,5,17.54,7.778
+B,ASEMRA,1,12.6,28.65
+B,ASEMRA,2,34.04,20.34
+B,ASEMRA,3,18.07,18.62
+B,ASEMRA,4,22.35,21.15
+B,ASEMRA,5,8.666,14
+B,NAVFN,1,25.48,19.59
+B,NAVFN,2,11.4,36.07
+B,NAVFN,3,5.005,22.38
+B,NAVFN,4,8.992,39.67
+B,NAVFN,5,101.6,45.57
+A,SUMMARY,,mean 17.0 / median 17.3 / max 22.1,mean 20.6 / median 19.3 / max 42.8
+B,SUMMARY,,mean 24.8 / median 15.3 / max 101.6,mean 26.6 / median 21.8 / max 45.6
+all,SUMMARY,,mean 20.9 / median 17.3 / max 101.6,mean 23.6 / median 21.0 / max 45.6

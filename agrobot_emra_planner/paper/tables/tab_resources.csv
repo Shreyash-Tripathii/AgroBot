@@ -1,0 +1,5 @@
+env,planner,n_runs,cpu_mean_pct,cpu_p95_pct,cpu_max_pct,rss_mean_mb,rss_max_mb,note
+A,NAVFN,5,13.94,19.8,30.2,43.52,44.6,"planner_server, % of ONE core, whole run incl. idle replans"
+A,ASEMRA,5,23.09,57.1,97.7,43.46,44.1,"planner_server, % of ONE core, whole run incl. idle replans"
+B,NAVFN,4,14.03,19.8,32.7,43.28,44,"planner_server, % of ONE core, whole run incl. idle replans"
+B,ASEMRA,5,21.7,53.7,92,43.53,44.3,"planner_server, % of ONE core, whole run incl. idle replans"

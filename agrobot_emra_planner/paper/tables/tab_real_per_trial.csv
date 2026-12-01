@@ -1,0 +1,21 @@
+env,planner,trial,success,contact_auto,contact_operator,failure_reason,time_to_goal_s,exec_length_m,exec_clear_min_m,mean_abs_omega,rms_ang_jerk,recoveries,goal_err_m,route_class,start_err_xy_cm,start_err_yaw_deg,replan_dfd_mean,route_switches,n_plans,map_residual_median_cm,comparable,flags
+A,ASEMRA,1,True,False,False,none,29.35,5.854,0.1321,0.36,5.486,1,0.2154,below_L,16.67,24.37,0.3051,4,20,4.29,True,recorded before the costmap-clearing fix
+A,ASEMRA,2,True,False,False,none,27.7,5.967,0.132,0.349,5.553,1,0.1723,below_L,20.91,16,0.3463,3,18,4.425,True,recorded before the costmap-clearing fix
+A,ASEMRA,3,False,True,False,contact,28.48,6.198,-0.03036,0.369,4.226,1,0.1986,below_L,22.09,20.81,0.345,7,18,4.403,True,recorded before the costmap-clearing fix
+A,ASEMRA,4,True,False,False,none,28.39,5.983,0.1135,0.3516,3.947,1,0.2061,below_L,13.05,17.72,0.3477,7,18,3.993,True,recorded before the costmap-clearing fix
+A,ASEMRA,5,True,False,False,none,31.89,6.103,0.176,0.4114,6.516,1,0.2044,below_L,16.97,42.82,0.2834,5,22,3.917,True,recorded before the costmap-clearing fix
+A,NAVFN,1,True,False,False,none,22.6,5.351,0.1008,0.4039,4.91,1,0.1892,above_L,19.64,28.52,0.2525,0,22,3.73,True,recorded before the costmap-clearing fix
+A,NAVFN,2,False,True,False,contact,64.23,9.765,-0.03464,0.6619,6.129,5,0.2368,above_L,17.57,25.87,0.146,0,63,4.331,True,recorded before the costmap-clearing fix
+A,NAVFN,3,True,False,False,none,27.49,5.389,0.1023,0.4235,4.23,2,0.2149,above_L,11.95,8.123,0.2116,0,27,4.373,True,recorded before the costmap-clearing fix
+A,NAVFN,4,True,False,False,none,20.97,5.344,0.1477,0.3888,4.317,0,0.2265,above_L,13.33,13.97,0.2602,2,21,3.891,True,recorded before the costmap-clearing fix
+A,NAVFN,5,True,False,False,none,24.7,5.339,0.1083,0.3907,4.689,1,0.2062,above_L,17.54,7.778,0.2228,0,24,5.176,True,recorded before the costmap-clearing fix
+B,ASEMRA,1,True,False,False,none,27.78,5.273,0.173,0.4255,3.68,0,0.2422,above_U,12.6,28.65,0.2956,6,18,0,True,
+B,ASEMRA,2,True,False,False,none,20.42,4.138,0.1358,0.362,4.726,0,0.2439,below_U,34.04,20.34,0.3323,4,14,0,True,
+B,ASEMRA,3,True,False,False,none,26.32,5.197,0.1861,0.4341,3.853,0,0.2362,above_U,18.07,18.62,0.3014,3,18,0,True,
+B,ASEMRA,4,True,False,False,none,32.43,5.632,0.157,0.4891,4.464,1,0.2079,above_U,22.35,21.15,0.2472,3,23,0,True,
+B,ASEMRA,5,True,False,False,none,30.19,5.237,0.1456,0.4524,4.281,1,0.2396,above_U,8.666,14,0.2452,4,22,0,True,
+B,NAVFN,1,True,False,False,none,25.24,4.322,0.114,0.3491,4.248,0,0.2366,below_U,25.48,19.59,0.1825,0,25,0,True,
+B,NAVFN,2,True,False,False,none,26.09,4.498,0.08314,0.2902,4.38,1,0.2544,below_U,11.4,36.07,0.1804,0,26,0,True,
+B,NAVFN,3,True,False,False,none,21,4.224,0.09849,0.2904,4.225,0,0.2578,below_U,5.005,22.38,0.2234,0,21,0,True,
+B,NAVFN,4,True,False,False,none,22.87,4.37,0.08732,0.2934,4.614,0,0.2444,below_U,8.992,39.67,0.2101,0,22,0,True,
+B,NAVFN,5,True,False,False,none,21.54,3.433,0.1081,0.3093,3.893,0,0.2183,below_U,101.6,45.57,0.2,0,17,,False,reconstructed from the recovered bag; start 102 cm from S1 - not comparable

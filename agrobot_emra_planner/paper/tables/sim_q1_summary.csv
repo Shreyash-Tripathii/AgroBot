@@ -1,0 +1,5 @@
+env,query,planner,n,SR_pct,SR_ci_lo,SR_ci_hi,time_mean,time_std,length_mean,length_std,minclear_mean,minclear_std,centre_gt_mean,centre_gt_std,centre_scan_mean,centre_scan_std,omega_mean,omega_std,jerk_mean,jerk_std,recov_mean,recov_std,goalerr_mean,goalerr_std,dfd_mean,dfd_std,switches_mean,switches_std,n_collision,n_timeout,n_recovery_loop,n_localization_lost,n_planner_fail,n_other
+A,q1,NAVFN,6,100,61,100,36.73,7.924,5.695,0.3357,0.1915,0.0126,,,,,0.3725,0.09471,4.027,0.961,1.667,1.506,0.2521,0.01242,0.1581,0.03434,0,0,0,0,0,0,0,0
+A,q1,ASEMRA,6,100,61,100,35.03,9.738,5.934,0.2888,0.2879,0.009573,0.03832,0.005699,0.03906,0.002738,0.3351,0.09497,4.706,0.4236,1,1.549,0.2615,0.01719,0.1855,0.0414,0,0,0,0,0,0,0,0
+B,q1,NAVFN,6,100,61,100,19.48,0.1979,4.196,0.01361,0.1547,0.01031,,,,,0.2234,0.005244,4.441,0.9188,0,0,0.2807,0.008366,0.2267,0.006234,0,0,0,0,0,0,0,0
+B,q1,ASEMRA,6,100,61,100,22.87,0.1205,4.865,0.02211,0.2216,0.01198,,,,,0.278,0.003862,4.687,0.6981,0,0,0.2431,0.01672,0.2273,0.001479,0,0,0,0,0,0,0,0

@@ -1,0 +1,29 @@
+corridors:
+  B_right_corridor:
+    polygon:
+    - [2.154, 0.411]
+    - [3.354, 0.411]
+    - [3.354, 1.911]
+    - [2.154, 1.911]
+    centre_line:
+    - [2.754, 0.411]
+    - [2.754, 1.911]
+    width_m: 1.2
+    note: between the thick block behind the U and the right wall
+open_areas:
+  B_bottom:
+    polygon:
+    - [-0.9, -0.3]
+    - [3.2, -0.3]
+    - [3.2, 0.3]
+    - [-0.9, 0.3]
+    note: open floor below the U and the small block
+  B_top:
+    polygon:
+    - [-0.8, 2.05]
+    - [3.2, 2.05]
+    - [3.2, 2.75]
+    - [-0.8, 2.75]
+    note: open floor above the U and the small block
+blocks:
+  thick_block_bbox: [1.804, 2.154, 0.411, 1.911]

@@ -1,0 +1,20 @@
+env,planner,setting,source,n_calls,n_success,median_ms,p95_ms,max_ms,mean_ms,std_ms,desktop_median_ms,pi_vs_desktop_x,median_astar_ms,median_voronoi_ms,median_opt_ms,median_snapshot_edt_ms,median_iterations
+A,NAVFN,default,"Pi 4 benchmark, headless planner server on map_real, robot stationary",30,30,0.5816,0.6841,0.7726,0.5864,0.05029,0.1284,4.53,,,,,
+A,ASEMRA,default,"Pi 4 benchmark, headless planner server on map_real, robot stationary",30,30,259.8,267.7,276.1,260.1,5.187,48.7,5.334,5.817,1.935,233.6,0.5273,400
+B,NAVFN,default,"Pi 4 benchmark, headless planner server on map_real, robot stationary",30,30,0.6773,1.005,1.284,0.7071,0.1431,0.1564,4.33,,,,,
+B,ASEMRA,default,"Pi 4 benchmark, headless planner server on map_real, robot stationary",30,30,257.3,263.2,264.2,256.7,4.575,72.58,3.545,19.82,2.007,217.8,0.5604,400
+both,ASEMRA,default (live trials),"plugin logs during the 10 real AS-EMRA trials (1 Hz replans, robot driving, Nav2 + lidar running)",191,191,457.3,1148,1468,457.4,448.8,,,,,,,
+A,ASEMRA,time_budget_ms=10,Pi 4 benchmark,30,30,32.7,34.06,34.81,32.66,1.016,,,,,,,
+A,ASEMRA,time_budget_ms=25,Pi 4 benchmark,30,30,44.63,47.27,49.06,44.7,2.24,,,,,,,
+A,ASEMRA,time_budget_ms=50,Pi 4 benchmark,30,30,66.07,69.99,71.88,65.81,4.113,,,,,,,
+A,ASEMRA,time_budget_ms=100,Pi 4 benchmark,30,30,107.7,111.9,116.6,106.2,7.932,,,,,,,
+A,ASEMRA,time_budget_ms=200,Pi 4 benchmark,30,30,191.9,200.8,202.8,186.2,18.74,,,,,,,
+A,ASEMRA,time_budget_ms=500,Pi 4 benchmark,30,30,446.4,461.1,464.2,433.6,43.93,,,,,,,
+A,ASEMRA,time_budget_ms=1000,Pi 4 benchmark,30,30,858.3,891.6,899.5,840,70.74,,,,,,,
+B,ASEMRA,time_budget_ms=10,Pi 4 benchmark,30,30,44.8,47.48,47.74,44.89,1.39,,,,,,,
+B,ASEMRA,time_budget_ms=25,Pi 4 benchmark,30,30,56.83,59.59,61.19,57.12,1.755,,,,,,,
+B,ASEMRA,time_budget_ms=50,Pi 4 benchmark,30,30,78.79,81.13,81.48,78.02,2.984,,,,,,,
+B,ASEMRA,time_budget_ms=100,Pi 4 benchmark,30,30,120.2,127,128.2,118.9,7.499,,,,,,,
+B,ASEMRA,time_budget_ms=200,Pi 4 benchmark,30,30,203.8,209.8,210.6,197,21.28,,,,,,,
+B,ASEMRA,time_budget_ms=500,Pi 4 benchmark,30,30,454.8,467.8,468.8,446.8,33.33,,,,,,,
+B,ASEMRA,time_budget_ms=1000,Pi 4 benchmark,30,30,866.5,899.8,904.8,859.5,37.33,,,,,,,

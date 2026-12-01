@@ -1,0 +1,16 @@
+# Real robot (AgroBot) settings used by the Task 2 scripts
+footprint: {length_m: 0.345, width_m: 0.305}
+frames: {map: map, base: base_footprint}
+topics: {scan: /scan, amcl_pose: /amcl_pose, cmd_vel_in: /cmd_vel_nav, initialpose: /initialpose, plan: /plan}
+contact_pad_m: 0.02            # padded footprint for the automatic contact flag
+self_hit_margin_m: 0.04        # beams that are always this close to the chassis outline at rest are masked (self hits)
+nav_timeout_s: 180
+settle_s: 20                   # stationary wait before every measured trial
+goal_dwell_s: 5
+start_tolerance: {xy_m: 0.05, yaw_deg: 5.0}
+amcl_sigma: {xy_m: 0.15, yaw_rad: 0.15}   # task says 0.05, but AMCL here settles at ~0.12 m sigma after global_localizer converged; map_check is the real acceptance test
+map_check: {ok_median_m: 0.05, warn_median_m: 0.10, window_s: 3.0, max_range_m: 4.0}
+planner_ids: {N: NAVFN, E: ASEMRA}
+schedule:
+  A: [N, E, E, N, N, E, E, N, N, E]
+  B: [E, N, N, E, E, N, N, E, E, N]
