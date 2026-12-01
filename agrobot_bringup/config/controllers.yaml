@@ -67,7 +67,7 @@ agrobot_base_controller:
 # ---------------------------------------------------------------------------
 # IMU broadcasters. The controller manager runs at 50 Hz, so /imu/data_game is published
 # at 50 Hz (the BNO085 itself samples at 100 Hz and read() takes the newest sample).
-# /imu/data_mag is only needed for the initial GPS heading fix, so it runs at 5 Hz.
+# /imu/data_mag (absolute heading) is only needed occasionally, so it runs at 5 Hz.
 # Covariances are the values previously set in localization.launch.py.
 # ---------------------------------------------------------------------------
 imu_game_broadcaster:

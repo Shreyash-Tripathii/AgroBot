@@ -80,7 +80,7 @@
     <!--
      BNO085 IMU. Two outputs share one chip and one I2C reader thread:
        imu_game  Game Rotation Vector (no magnetometer)  -> /imu/data_game (EKF, yaw hold)
-       imu_mag   Rotation Vector (absolute heading)      -> /imu/data_mag  (initial GPS fix)
+       imu_mag   Rotation Vector (absolute heading)      -> /imu/data_mag
      mock:=true replaces the chip with mock_components/GenericSystem (identity orientation)
      for bench / PC tests without hardware.
     -->

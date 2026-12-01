@@ -248,15 +248,6 @@
       "minYValue": -2.5,
       "maxYValue": 2.5
     },
-    "map!11648e4": {
-      "layer": "map",
-      "zoomLevel": 18,
-      "followTopic": "/gps/fix",
-      "topicColors": {
-        "/gps/fix": "#ff5252"
-      },
-      "foxglovePanelTitle": "GPS track"
-    },
     "Indicator!9ed39e2": {
       "path": "/autonomy_manager/state.data",
       "style": "background",
@@ -319,12 +310,6 @@
           "rawValue": "localization",
           "color": "#0d9488",
           "label": "mode: localization"
-        },
-        {
-          "operator": "=",
-          "rawValue": "gps",
-          "color": "#d97706",
-          "label": "mode: gps"
         }
       ],
       "foxglovePanelTitle": "Mode"
@@ -382,16 +367,6 @@
       "editingMode": false,
       "foxglovePanelTitle": "Localization"
     },
-    "CallService!11648e4": {
-      "serviceName": "/autonomy_manager/start_gps",
-      "requestPayload": "{}",
-      "layout": "vertical",
-      "buttonText": "GPS",
-      "buttonTooltip": "Call /autonomy_manager/start_gps",
-      "buttonColor": "#d97706",
-      "editingMode": false,
-      "foxglovePanelTitle": "GPS"
-    },
     "CallService!a9fb812": {
       "serviceName": "/autonomy_manager/stop",
       "requestPayload": "{}",
@@ -419,12 +394,7 @@
         "second": {
           "direction": "row",
           "first": "Plot!ce4ef3e",
-          "second": {
-            "direction": "row",
-            "first": "Plot!92dda64",
-            "second": "map!11648e4",
-            "splitPercentage": 50
-          },
+          "second": "Plot!92dda64",
           "splitPercentage": 50
         },
         "splitPercentage": 18
@@ -449,15 +419,10 @@
             "second": {
               "direction": "row",
               "first": "CallService!f84f4a6",
-              "second": {
-                "direction": "row",
-                "first": "CallService!0662a73",
-                "second": "CallService!11648e4",
-                "splitPercentage": 50
-              },
-              "splitPercentage": 33
+              "second": "CallService!0662a73",
+              "splitPercentage": 50
             },
-            "splitPercentage": 25
+            "splitPercentage": 33
           },
           "second": "CallService!a9fb812",
           "splitPercentage": 58
