@@ -1,0 +1,83 @@
+# agrobot_emra_controller
+
+Nav2 **local controller** plugin (`agrobot_emra_controller::EmraController`) that optimises a short velocity
+trajectory with the **Enhanced Mud Ring Algorithm** (EMRA, Ali & Ameen, KJAR 2025) every control cycle.
+It replaces DWB when `autonomy.launch.py` is started with `controller:=emra`; the global planner (NavFn) and
+the default behaviour trees are unchanged. Everything runs on one thread with a hard time budget (default
+20 ms of the 50 ms cycle at 20 Hz).
+
+## How it works
+Every cycle (`src/emra_controller.cpp` -> `src/controller_core.cpp`):
+1. The global plan is transformed into the costmap frame (map -> odom) and cropped to the part near the robot.
+   The local costmap window (3 x 3 m) is copied and two distance fields are computed on it (`local_grid.cpp`):
+   distance to the nearest lethal cell and distance to the plan.
+2. Decision vector = 6 knots of (v, w) over a 2 s horizon (12 numbers), stored as **offsets from a base profile**.
+   The base is the previous solution shifted by the elapsed time (**warm start**); on the first cycle after a new
+   goal it is a pure-pursuit profile that follows the **global plan** (the planner's path is the initial seed).
+   Bounds come from the speed / acceleration limits, so every candidate is dynamically feasible.
+3. A unicycle rollout (dt 0.1 s) is scored: distance to the plan, distance of the end point to a lookahead point on
+   the plan, final heading vs the plan tangent, obstacle cost, smoothness and change from the last command.
+   The footprint (3 circles covering the 0.345 x 0.305 m chassis + 1 cm padding, like the Nav2 footprint) must not penetrate lethal cells: that is a hard
+   constraint handled with Deb's feasibility rules (a penetration that already exists at the start is tolerated so
+   the robot can drive away from a wall).
+4. `emra.hpp` runs EMRA (Eqs. 1-10 of the paper) on that cost. Seeds in the initial population: the base (warm
+   start), pure pursuit, hold current velocity, stop, rotate towards the plan. T_max adapts after the first
+   iterations so the K schedule always completes inside the time budget; it also stops after 15 iterations
+   without improvement.
+5. The command is the profile value at `apply_at_s` (0.15 s). Inside the goal tolerance only the final heading is
+   corrected. If no collision-free trajectory exists the controller commands zero and throws
+   `NoValidControl` after `fail_limit` (20) consecutive cycles so the default BT recovers.
+
+**Escape mode.** If the robot already stands inside the collision envelope (a thin obstacle closer than the
+padded footprint, e.g. after localization jitter or when it drives up to an object the lidar only sees late), the
+normal "no penetration" rule would leave only "stand still" as feasible. Then EMRA runs in escape mode: speed
+<= `escape_speed` (0.12 m/s), turn rate <= `escape_max_w`, the cost still pulls towards the plan / goal, every
+circle may swing `escape_slack_m` deeper for a moment, but the trajectory must END outside the envelope (its final
+penetration is part of the violation) and leaving early is rewarded. Seeds: a goal-directed arc tilted away from the
+nearest obstacle, and a short reverse (penalised) as the last resort. If no trajectory can get out the output is zero
+and `NoValidControl` follows after `fail_limit` cycles; a stall (no motion for `stall_time_s` with the goal far away)
+also ends in `NoValidControl` so the BT recovery runs early.
+`test/data/pi_room_blobs_local_costmap.bin` is a real costmap from the Pi that deadlocked the first version.
+
+Note: the paper's mud-ring move `D*·sin(2πl) − K·A` contracts towards the origin, which is why the variables are
+offsets: zero = the warm start.
+
+Debug topics: `/emra_trajectory` (nav_msgs/Path, chosen rollout) and `/emra_stats`
+(Float64MultiArray: total_ms, optimiser_ms, iterations, evaluations, t_max, cost, violation, warm, seed_best, v, w, remaining, escape_mode, start_penetration).
+
+## Use
+```bash
+ros2 launch agrobot_navigation autonomy.launch.py mode:=localization controller:=emra     # default is dwb
+ros2 launch agrobot_navigation autonomy.launch.py ... sim:=true controller:=emra          # Gazebo: 0.5 m/s limits
+```
+Parameters: `agrobot_navigation/config/emra_controller.yaml` (time budget, population, horizon, weights, limits).
+`FollowPath.max_vel_x` etc. use the DWB names, so `/speed_limit` and `sim_speed_overrides.yaml` apply to both.
+
+Also changed on main for this work: chassis polygon footprint in both costmaps, `controller_frequency: 20`,
+and `controller_server.odom_topic: /odometry/filtered` (it used to default to `odom`, a topic that does not exist, so
+every controller received velocity 0).
+
+## Tests and benchmark (no ROS needed to run)
+```bash
+colcon test --packages-select agrobot_emra_controller          # 11 gtests (optimiser, grid, closed-loop scenarios)
+ros2 run agrobot_emra_controller emra_ctrl_bench --budget-ms 20 --repeats 3 --out /tmp/bench
+```
+Measured so far (budget 20 ms, per cycle incl. window copy + distance fields): PC p99 ~3-5 ms, Raspberry Pi 4 p99 ~14.5 ms.
+
+## Large Gazebo test world
+`agrobot_gazebo/scripts/generate_maze_world.py` generates `worlds/agro_maze.sdf` (38.4 x 26.4 m, 2.2 m corridors,
+loops, dead ends, 1.5 m doors, an open yard with obstacles), the exact map `maps/sim/agro_maze.{pgm,yaml}` and 12
+start/goal pairs `config/agro_maze_goals.yaml`.
+
+## Task scripts (`scripts/tasks/`)
+| script | where | what |
+|---|---|---|
+| `t0_pc_setup.sh` (+ `t0_rpi2_chrony.sh`) | PC (sudo) / rpi2 (sudo) | chrony time server, HIL network profile, Cyclone files |
+| `t1_link_check.sh up\|down\|status` | PC | HIL Ethernet link: ping, clock offset, ROS discovery |
+| `t2_bench.sh` | PC and rpi2 | offline timing benchmark of the core |
+| `t3_sim_trials.sh [dwb\|emra\|both] [repeats] [goals]` | PC | Gazebo trials, DWB vs EMRA on the maze |
+| `t4_hil_trials.sh [controller] [repeats] [goals]` | PC (cable on PC) | Gazebo on the PC, Nav2 + controller on rpi2 |
+| `t5_real_trial.sh <dwb\|emra> [speed] [A\|B]` | rpi2 | one real-robot trial |
+
+Results go to `~/emra_ctrl_results/<task>/<timestamp>/` (`trials.csv`, `tracks/`, `emra/`, `summary.md`).
+`scripts/run_trials.py` is the trial runner, `scripts/analyze_trials.py` the report generator.

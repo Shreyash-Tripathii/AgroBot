@@ -5,6 +5,8 @@ global_localizer.py
 Linear startup state machine for AMCL global localization (ROS 2 Jazzy):
 
     SCATTER -> SPIN -> MONITOR -> LOCALIZED      (or FAILED)
+  After convergence (before the LOCALIZED transition is logged) both Nav2 costmaps are cleared, twice, so that the
+  obstacle marks made while the pose was still uncertain during the spin are gone (parameter clear_costmaps).
 
   SCATTER  : call /reinitialize_global_localization (std_srvs/Empty) so AMCL
              spreads particles over the whole map.
@@ -34,6 +36,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPolicy
 
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist, TwistStamped
+from nav2_msgs.srv import ClearEntireCostmap
 from std_srvs.srv import Empty
 
 
@@ -103,6 +106,12 @@ class GlobalLocalizer(Node):
         # the full turn disambiguates symmetric environments.
         self.declare_parameter('allow_early_exit', False)
 
+        # After the spin the costmaps hold obstacle marks that were projected with a wrong pose estimate
+        # (AMCL was still converging): clear both costmaps once localized, then again after a short settle time.
+        self.declare_parameter('clear_costmaps', True)
+        self.declare_parameter('clear_settle_s', 1.5)        # wait between the two clears (robot held still)
+        self.declare_parameter('clear_wait_timeout_s', 20.0)  # give up on a costmap service after this long
+
         p = self.get_parameter
         self.loop_rate = float(p('loop_rate_hz').value)
         self.cmd_vel_topic = p('cmd_vel_topic').value
@@ -121,6 +130,9 @@ class GlobalLocalizer(Node):
         self.monitor_timeout = float(p('monitor_timeout_s').value)
         self.max_retries = int(p('max_retries').value)
         self.allow_early_exit = bool(p('allow_early_exit').value)
+        self.clear_costmaps = bool(p('clear_costmaps').value)
+        self.clear_settle = float(p('clear_settle_s').value)
+        self.clear_wait_timeout = float(p('clear_wait_timeout_s').value)
 
         if self.spin_speed == 0.0:
             raise ValueError('spin_speed_rad_s must be non-zero')
@@ -145,6 +157,10 @@ class GlobalLocalizer(Node):
             PoseWithCovarianceStamped, self.pose_topic, self._pose_cb, pose_qos)
 
         self._reinit_client = self.create_client(Empty, self.reinit_srv_name)
+        self._clear_clients = [
+            ('global', self.create_client(ClearEntireCostmap, '/global_costmap/clear_entirely_global_costmap')),
+            ('local', self.create_client(ClearEntireCostmap, '/local_costmap/clear_entirely_local_costmap')),
+        ]
 
         # ------------------------------------------------------------------
         # State
@@ -158,6 +174,11 @@ class GlobalLocalizer(Node):
         self._scatter_done_ns = 0       # poses stamped before this are stale
         self._consecutive_ok = 0
         self._last_cov = (float('nan'),) * 3
+        # costmap clearing after convergence: 0 = idle, 1 = first clear running, 2 = settling, 3 = second clear running
+        self._clear_stage = 0
+        self._clear_futures = []
+        self._clear_enter_ns = 0
+        self._clear_target = State.LOCALIZED
 
         self._timer = self.create_timer(1.0 / self.loop_rate, self._tick)
         self.get_logger().info(
@@ -197,6 +218,56 @@ class GlobalLocalizer(Node):
                 self._publish_cmd(0.0)
         except Exception:  # context may already be shut down
             pass
+
+    def _begin_localized(self):
+        """Converged: clear the costmaps (if enabled) and only then finish with LOCALIZED."""
+        if not self.clear_costmaps:
+            self._finish(State.LOCALIZED)
+            return
+        self.get_logger().info('Converged - clearing the costmaps of the spin artifacts before finishing')
+        self._clear_stage = 1
+        self._clear_enter_ns = self._now_ns()
+        self._call_clear()
+
+    def _call_clear(self):
+        self._clear_futures = []
+        for name, cli in self._clear_clients:
+            if cli.service_is_ready():
+                self._clear_futures.append((name, cli.call_async(ClearEntireCostmap.Request())))
+            else:
+                self._clear_futures.append((name, None))
+                self.get_logger().info(f'{name} costmap clear service not available yet, waiting', throttle_duration_sec=2.0)
+
+    def _do_clear(self):
+        """Runs from the timer while the robot is held still; never blocks."""
+        self._publish_cmd(0.0)
+        waited = (self._now_ns() - self._clear_enter_ns) / 1e9
+        if self._clear_stage in (1, 3):
+            # services that were not ready at the first attempt: try again as soon as they appear
+            for i, (name, fut) in enumerate(self._clear_futures):
+                if fut is None:
+                    cli = dict(self._clear_clients)[name]
+                    if cli.service_is_ready():
+                        self._clear_futures[i] = (name, cli.call_async(ClearEntireCostmap.Request()))
+            done = all(f is not None and f.done() for _, f in self._clear_futures)
+            if done or waited > self.clear_wait_timeout:
+                ok = [n for n, f in self._clear_futures if f is not None and f.done()]
+                missed = [n for n, f in self._clear_futures if f is None or not f.done()]
+                self.get_logger().info(
+                    f'Costmaps cleared ({", ".join(ok) or "none"})' +
+                    (f'; NOT cleared (service unavailable / timeout): {", ".join(missed)}' if missed else '') +
+                    (' - settling' if self._clear_stage == 1 else ''))
+                if self._clear_stage == 1:
+                    self._clear_stage = 2
+                    self._clear_enter_ns = self._now_ns()
+                else:
+                    self._clear_stage = 0
+                    self._finish(self._clear_target)
+        elif self._clear_stage == 2 and waited >= self.clear_settle:
+            # second clear: removes marks made from scans that were still processed with the old pose estimate
+            self._clear_stage = 3
+            self._clear_enter_ns = self._now_ns()
+            self._call_clear()
 
     def _finish(self, final_state: State):
         """Stop motors, cancel the timer and flag the main loop to exit."""
@@ -245,6 +316,9 @@ class GlobalLocalizer(Node):
             return
         if self._state_enter_ns == 0:
             self._state_enter_ns = now_ns
+        if self._clear_stage:
+            self._do_clear()
+            return
         handler = {
             State.SCATTER: self._do_scatter,
             State.SPIN: self._do_spin,
@@ -291,7 +365,8 @@ class GlobalLocalizer(Node):
     def _do_spin(self):
         if self.allow_early_exit and self._consecutive_ok >= self.required_consecutive:
             self.get_logger().info('Converged during spin, exiting early')
-            self._finish(State.LOCALIZED)
+            self.stop_robot()
+            self._begin_localized()
             return
 
         if self._elapsed_s() >= self.spin_duration:
@@ -314,7 +389,7 @@ class GlobalLocalizer(Node):
             self.get_logger().info(
                 f'Localized. cov x={self._last_cov[0]:.4f} '
                 f'y={self._last_cov[1]:.4f} yaw={self._last_cov[2]:.4f}')
-            self._finish(State.LOCALIZED)
+            self._begin_localized()
             return
 
         self.get_logger().info(

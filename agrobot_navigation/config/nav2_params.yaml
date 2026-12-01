@@ -93,7 +93,8 @@ bt_navigator:
 controller_server:
   ros__parameters:
     use_sim_time: false
-    controller_frequency: 12.0
+    controller_frequency: 20.0
+    odom_topic: /odometry/filtered   # controller_server's OWN odometry input (default "odom" does not exist here: controllers got velocity 0)
     enable_stamped_cmd_vel: false  # heading controller takes Twist
     min_x_velocity_threshold: 0.001
     min_y_velocity_threshold: 0.5
@@ -168,7 +169,8 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.05
-      robot_radius: 0.11           # (TUNE) or use `footprint: "[[x,y],...]"`
+      footprint: "[[0.1725, 0.1525], [0.1725, -0.1525], [-0.1725, -0.1525], [-0.1725, 0.1525]]"   # chassis polygon (0.345 x 0.305 m)
+      footprint_padding: 0.01
       plugins: ["obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
@@ -199,7 +201,8 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_footprint
-      robot_radius: 0.11           # (TUNE) keep identical to local costmap
+      footprint: "[[0.1725, 0.1525], [0.1725, -0.1525], [-0.1725, -0.1525], [-0.1725, 0.1525]]"   # chassis polygon (0.345 x 0.305 m)
+      footprint_padding: 0.01
       resolution: 0.05
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]

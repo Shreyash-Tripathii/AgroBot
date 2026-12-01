@@ -6,7 +6,10 @@ Unified master launch file for agrobot_navigation:
   - mode:=mapping       (SLAM Toolbox + auto-save on Ctrl+C)
   - explore:=true       (SLAM Toolbox + Nav2 + Frontier Explorer + auto-save & exit)
   - mode:=localization  (Map Server + AMCL + global_localizer spin + Nav2)
-  - sim:=true           (Gazebo: use_sim_time, maps in maps/sim/). Combine with any mode:
+  - global_localize:=false (localization mode without the global_localizer; pose via /initialpose)
+  - controller:=dwb|emra  (local controller; emra = agrobot_emra_controller, needs the package built)
+  - sim:=true           (Gazebo: use_sim_time, maps in maps/sim/, faster limits from sim_speed_overrides.yaml).
+                         Combine with any mode:
                          ros2 launch agrobot_gazebo sim.launch.py  +  autonomy.launch.py sim:=true
 """
 
@@ -183,6 +186,15 @@ def launch_setup(context, *args, **kwargs):
         mode = 'mapping'
 
     nav2_params_path = os.path.join(share_dir, 'config', 'nav2_params.yaml')
+    # Nav2 parameter files (later wins): stock, EMRA controller, then the faster simulation limits
+    controller = LaunchConfiguration('controller').perform(context).strip().lower()
+    if controller not in ('dwb', 'emra'):
+        raise RuntimeError(f"controller:='{controller}' invalid; use dwb or emra")
+    nav2_files = [nav2_params_path]
+    if controller == 'emra':
+        nav2_files.append(os.path.join(share_dir, 'config', 'emra_controller.yaml'))
+    if sim:
+        nav2_files.append(os.path.join(share_dir, 'config', 'sim_speed_overrides.yaml'))
     slam_params_path = os.path.join(share_dir, 'config', 'slam_toolbox_params.yaml')
 
     actions = []
@@ -244,7 +256,7 @@ def launch_setup(context, *args, **kwargs):
 
         if explore:
             actions.extend(
-                build_nav2_core_nodes([nav2_params_path], use_sim_time, include_waypoint_follower=False)
+                build_nav2_core_nodes(nav2_files, use_sim_time, include_waypoint_follower=False)
             )
 
             explorer_node = Node(
@@ -284,6 +296,14 @@ def launch_setup(context, *args, **kwargs):
             LogInfo(msg=f"[Autonomy] Starting LOCALIZATION mode using map: {map_yaml_path}")
         )
 
+        # optional fixed initial pose "x,y,yaw" (simulation trials); empty = the pose comes from global_localizer
+        amcl_initial = []
+        init_str = LaunchConfiguration('initial_pose').perform(context).strip()
+        if init_str:
+            ix, iy, iyaw = [float(v) for v in init_str.split(',')]
+            amcl_initial = [{'set_initial_pose': True, 'initial_pose.x': ix, 'initial_pose.y': iy,
+                             'initial_pose.z': 0.0, 'initial_pose.yaw': iyaw}]
+
         localization_nodes = [
             Node(
                 package='nav2_map_server',
@@ -300,7 +320,7 @@ def launch_setup(context, *args, **kwargs):
                 executable='amcl',
                 name='amcl',
                 output='screen',
-                parameters=[nav2_params_path, {'use_sim_time': use_sim_time}],
+                parameters=[nav2_params_path, {'use_sim_time': use_sim_time}] + amcl_initial,
             ),
             Node(
                 package='nav2_lifecycle_manager',
@@ -324,8 +344,9 @@ def launch_setup(context, *args, **kwargs):
         )
 
         actions.extend(localization_nodes)
-        actions.extend(build_nav2_core_nodes([nav2_params_path], use_sim_time))
-        actions.append(TimerAction(period=3.0, actions=[global_localizer_node]))
+        actions.extend(build_nav2_core_nodes(nav2_files, use_sim_time))
+        if LaunchConfiguration('global_localize').perform(context).strip().lower() in ('true', '1', 'yes'):
+            actions.append(TimerAction(period=3.0, actions=[global_localizer_node]))
 
     else:
         raise RuntimeError(
@@ -358,6 +379,23 @@ def generate_launch_description():
             'use_sim_time',
             default_value='false',
             description='Use simulation clock if true',
+        ),
+        DeclareLaunchArgument(
+            'global_localize',
+            default_value='true',
+            description='localization mode: run global_localizer (spin + scatter). false = AMCL waits for '
+                        '/initialpose (used by the simulation trial scripts)',
+        ),
+        DeclareLaunchArgument(
+            'initial_pose',
+            default_value='',
+            description="localization mode: fixed AMCL initial pose 'x,y,yaw' (use with global_localize:=false)",
+        ),
+        DeclareLaunchArgument(
+            'controller',
+            default_value='dwb',
+            description="Nav2 local controller: 'dwb' (default) or 'emra' (agrobot_emra_controller, "
+                        "config/emra_controller.yaml)",
         ),
         DeclareLaunchArgument(
             'sim',

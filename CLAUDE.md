@@ -1,0 +1,144 @@
+# AgroBot — workspace guide
+
+Skid-steer agricultural robot, **ROS 2 Jazzy**, split over two Raspberry Pis. This repo is `~/ros2_ws/src/AgroBot`
+(on the PC and on both RPis; the RPis build their own copy).
+
+## Machines and how to connect
+
+| Machine | Login | Hostname | Role |
+|---|---|---|---|
+| PC (dev) | local | – | development, Gazebo sim, Foxglove Studio, runs `agrobot_ctl.sh` |
+| Hardware RPi | `ssh rpi@10.208.42.244` | `agro` | wired to the ESP32 motor controller, IMU, arm; runs ros2_control, EKF, MoveIt |
+| Telemetry RPi | `ssh rpi2@10.208.42.65` | `brain` | lidar, Foxglove bridge, autonomy manager (SLAM / Nav2) |
+
+- The IPs are the Wi-Fi addresses at the time of writing and change with the network. If `ssh` says "No route to
+  host", find the new address (router, or `hostname -I` on the RPi) first. The two RPis are also linked by Ethernet
+  (.10 / .11).
+- SSH keys are already installed from the PC. `sudo` on the RPis needs the user's password (ask the user; it is not
+  stored in this repo). `agrobot_ctl.sh` uses a passwordless sudoers rule created by `install_service.sh`.
+- All machines must share the same DDS settings (`ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`,
+  `CYCLONEDDS_URI`), set in `/etc/default/agrobot` on each RPi. A different RMW on the PC makes topics invisible.
+- To run a `ros2` command against the robot from the PC, source ROS + this workspace with the same RMW/domain env.
+
+## Packages
+
+| Package | What it is |
+|---|---|
+| `agrobot_bringup` | launch files (`hardware`, `telemetry`, `laser`, `teleop`, `display`, `mapviz_display`), `lidar_manager.py`, `click_goal.py`, EKF / controller / laser-filter configs, and `service/` (systemd install + control scripts) |
+| `agrobot_hardware` | ros2_control hardware interface (ESP32 serial) and `firmware/` (PlatformIO, ESP32) |
+| `agrobot_controllers` | custom ros2_control controllers (base controller, fuzzy gain scheduler, yaw heading controller) |
+| `agrobot_description` | URDF/xacro (`agrobot.urdf.xacro`, arm, gazebo, ros2_control), meshes, rviz |
+| `agrobot_moveit_config` | MoveIt 2 config for the arm (`moveit.launch.py` starts `move_group`) |
+| `agrobot_navigation` | `autonomy.launch.py` (SLAM / localization + Nav2), `frontier_explorer.py`, `global_localizer.py`, `map_autosaver.py`, `config/` (Nav2, SLAM, `emra_controller.yaml`, `sim_speed_overrides.yaml`), `maps/` |
+| `agrobot_emra_controller` | optional Nav2 *local controller* plugin (Enhanced Mud Ring Algorithm trajectory optimiser, 20 Hz); enabled with `controller:=emra`; includes the task scripts `scripts/tasks/t0..t5` (sim / HIL / real trials) |
+| `agrobot_telemetry` | Foxglove: `foxglove.launch.py`, `telemetry_monitor.py`, `arm_commander.py`, `autonomy_manager.py`, layout generator, RViz config |
+| `agrobot_gazebo` | Gazebo Harmonic sim of the same ros2_control stack (`sim.launch.py`, worlds, `generate_field_world.py`) |
+
+## What runs on each RPi (systemd services)
+
+Installed once with `sudo agrobot_bringup/service/install_service.sh --role hardware|telemetry` (run on the RPi).
+They start at boot, restart on crash, and read settings from `/etc/default/agrobot` (`AGROBOT_WS`, `ROS_DOMAIN_ID`,
+`RMW_IMPLEMENTATION`, `CYCLONEDDS_URI`, `HARDWARE_ARGS`, `TELEMETRY_ARGS`). Edit that file and restart the
+service — no rebuild needed.
+
+### `agrobot-hardware` (hardware RPi) = `hardware.launch.py`
+- `ros2_control_node` (controller_manager) with the ESP32 hardware interface; serial port auto-detected
+- `robot_state_publisher`
+- controller spawners: `joint_state_broadcaster`, `imu_game_broadcaster`, `imu_mag_broadcaster`,
+  `agrobot_base_controller` + `fuzzy_gain_scheduler` + `yaw_heading_controller` (one chain), `arm_controller`,
+  `arm_position_controller` (loaded inactive)
+- `ekf_filter_node` (wheel odom + IMU → `/odom`, TF `odom→base_footprint`)
+- MoveIt `move_group` and `arm_commander` (Foxglove Arm Planner plan/execute services)
+- `telemetry_monitor` (System / Controllers / Hardware diagnostics, cpu/mem/temp)
+- launch args (put in `HARDWARE_ARGS`, e.g. `"use_arm:=false mock_imu:=true"`): `use_arm`, `use_imu`, `mock_imu`,
+  `moveit`, `arm_commander`, `use_ekf`, `ekf_params`, `i2c_bus`, `esp32_port`, `port_timeout`
+
+### `agrobot-telemetry` (telemetry RPi) = `telemetry.launch.py autonomy:=false`
+- `lidar_manager` → starts/monitors `sllidar_node` (RPLidar on `/dev/ttyUSB0`) + `scan_to_scan_filter_chain`
+  (masks the arm out of `/scan`); restarts the driver if it dies
+- `foxglove_bridge` (websocket port **8765**, all interfaces)
+- `telemetry_monitor`
+- `autonomy_manager` — starts/stops `autonomy.launch.py` from Foxglove button services
+- launch args via `TELEMETRY_ARGS`: `lidar`, `port`, `address`, `arm_commander`, `monitor`, `lidar_auto_restart`,
+  `filter_arm`, …
+
+## Controlling the services from the PC
+
+```bash
+cd ~/ros2_ws/src/AgroBot/agrobot_bringup/service
+./agrobot_ctl.sh --role hardware  rpi@10.208.42.244  status|restart|start|stop|logs
+./agrobot_ctl.sh --role telemetry rpi2@10.208.42.65  status|restart|start|stop|logs
+```
+`status` also lists the ros2_control controllers (hardware) or the lidar state (telemetry); `logs` follows
+`journalctl`. Directly on an RPi: `journalctl -u agrobot-hardware -f`, `systemctl status agrobot-telemetry`.
+
+## Foxglove (the operator UI)
+
+- Foxglove Studio → **Foxglove WebSocket** → `ws://<telemetry-rpi-ip>:8765`.
+- Layouts are in `agrobot_telemetry/foxglove/layouts/`, generated by `agrobot_telemetry/scripts/generate_layouts.py`
+  (re-import the JSON in Foxglove after regenerating; don't hand-edit it).
+- Buttons call services: `/autonomy_manager/{start_explore,start_mapping,start_localization,stop}`
+  (Trigger), `/lidar_manager/{start,restart,stop}`, `/arm_commander/plan` and execute.
+- State topics: `/autonomy_manager/{state,mode,log}`, `/lidar_manager/{status,state,log}`, `/diagnostics`,
+  `/telemetry/{cpu_percent,mem_percent,cpu_temp_c}`, `/map`, `/scan`, `/joint_states`.
+
+## Autonomy modes (`ros2 launch agrobot_navigation autonomy.launch.py ...`)
+
+| Argument | What starts |
+|---|---|
+| `mode:=mapping` | SLAM Toolbox + `map_autosaver` (saves a PGM/YAML pair periodically and on shutdown) |
+| `explore:=true` | SLAM + Nav2 + `frontier_explorer`; saves the map and exits when finished |
+| `mode:=localization` (default) | `map_server` + AMCL + `global_localizer` (spins to localize) + Nav2 |
+| `map_name:=X` | name to save (mapping) / load (localization); empty = auto / latest (`maps/latest_map.txt`) |
+| `controller:=dwb\|emra` | local controller: DWB (default) or the EMRA plugin (`config/emra_controller.yaml`) |
+| `global_localize:=false` `initial_pose:=x,y,yaw` | localization mode without `global_localizer`; fixed AMCL start pose (simulation trials) |
+| `sim:=true` | sim clock, `maps/sim/`, faster limits from `config/sim_speed_overrides.yaml` |
+
+Normally you start these with the Foxglove buttons (`autonomy_manager`), not by hand. Maps are saved to
+`agrobot_navigation/maps/` on the RPi that runs SLAM (the telemetry RPi).
+The robot footprint is the chassis polygon `[[0.1725, 0.1525], [0.1725, -0.1525], [-0.1725, -0.1525], [-0.1725, 0.1525]]`
+(chassis + 5 cm per side) + 1 cm padding in `nav2_params.yaml` and `dual_ekf_navsat.yaml`; EMRA `safe_radius: 0.24`.
+
+## Simulation (on the PC)
+
+```bash
+ros2 launch agrobot_gazebo sim.launch.py [gui:=false] [world:=agro_field|empty_test] [x:= y:= yaw:=] [moveit:=false]
+ros2 launch agrobot_navigation autonomy.launch.py mode:=mapping sim:=true      # or any other mode
+ros2 launch agrobot_telemetry foxglove.launch.py sim:=true studio:=true        # Foxglove bridge (+ Studio)
+ros2 launch agrobot_telemetry telemetry.launch.py sim:=true                    # RViz window
+ros2 run teleop_twist_keyboard teleop_twist_keyboard                           # drive via /cmd_vel
+```
+`agrobot_gazebo/scripts/generate_field_world.py` builds the crop-field world. To stop the sim, use a script file; a
+`pkill -f <pattern>` typed in the same command line matches and kills its own shell.
+
+## Build and deploy
+
+```bash
+cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash
+colcon build --packages-select <pkg> && source install/setup.bash
+```
+Deploy to an RPi: `rsync -a --exclude .git --exclude build --exclude install --exclude maps ./AgroBot/ <user@host>:ros2_ws/src/AgroBot/`,
+then `colcon build --packages-select <pkg>` on that RPi, then `agrobot_ctl.sh ... restart` for the service that uses
+it. Autonomy launches pick up new params the next time a mode is started. Without `--symlink-install`, edits to
+Python scripts and config need a rebuild.
+
+## Other tools
+
+- `agrobot_bringup/launch/teleop.launch.py joy:=true|false` — DualShock4 (`joy` + `teleop_twist_joy`) or keyboard.
+- `agrobot_bringup/scripts/click_goal.py` — send a Nav2 goal from a lat/lon point (`/fromLL` + `navigate_to_pose`).
+- `agrobot_emra_controller/scripts/tasks/` — runbook scripts for benchmarks and sim / HIL / real trials of the EMRA controller (see its README).
+- `agrobot_hardware/firmware` — ESP32 firmware, build/flash with PlatformIO (`pio run -t upload`).
+- `ros2 control list_controllers` — on the hardware RPi, check controller states.
+
+## Known issues / gotchas
+
+- **Lidar `SL_RESULT_OPERATION_TIMEOUT` after boot / replug** → no `/scan`, so SLAM never publishes `/map` and
+  Foxglove shows no map. Reset the CP210x USB bridge on the telemetry RPi (it was `1-1.3`; find it with
+  `grep -l ea60 /sys/bus/usb/devices/*/idProduct`) by writing its id to
+  `/sys/bus/usb/drivers/usb/unbind`, waiting 2 s, then to `.../bind` (as root), or replug the lidar.
+  `lidar_manager` then restarts the driver.
+- The saved map yaml uses `free_thresh: 0.25`; `map_server` therefore loads *unknown* pixels (205 → occupancy
+  0.196) as **free**. A fix (`free_thresh: 0.196`) was tried and rolled back at the user's request.
+- Keep topic/stream names used by the Foxglove layouts unchanged.
+- Don't lower control/loop rates or parameters just to save CPU unless asked.
+- Don't commit unless asked.

@@ -1,0 +1,118 @@
+#pragma once
+// ROS-free receding-horizon controller built on EMRA.
+//
+// Decision vector: K knots of (v, w) spread over the horizon; the robot is rolled out with a unicycle model
+// and scored against the local costmap and the global plan. The decision variables are OFFSETS from a base
+// profile (the previous solution shifted by the elapsed time, or pure pursuit when there is none), so the
+// zero vector - the warm start - is always inside the bounds and the mud-ring move D*sin(2 pi l) - K A
+// contracts towards it. Bounds come from the velocity / acceleration limits, so every candidate is
+// dynamically feasible; collisions are a hard constraint handled by Deb's rules.
+#include <array>
+#include <vector>
+
+#include "agrobot_emra_controller/emra.hpp"
+#include "agrobot_emra_controller/local_grid.hpp"
+
+namespace agrobot_emra_controller
+{
+
+constexpr int kMaxKnots = 8;
+constexpr int kMaxSteps = 40;
+
+struct Pose2
+{
+  double x{0.0}, y{0.0}, th{0.0};
+};
+
+struct CoreParams
+{
+  EmraParams emra;
+  // trajectory
+  double horizon_s{2.0};
+  int num_knots{6};
+  double rollout_dt{0.1};
+  double apply_at_s{0.15};          // the command sent is the profile value at this time
+  // limits
+  double max_v{0.26}, min_v{0.0}, max_w{1.0};
+  double acc_v{2.5}, dec_v{2.5}, acc_w{3.2};
+  // footprint (rectangle + padding, covered by three circles along the x axis)
+  double foot_length{0.345}, foot_width{0.305}, foot_padding{0.01}, margin{0.0};
+  // escape mode (the robot already stands inside the collision envelope): gentle, goal-oriented exit
+  double escape_speed{0.12}, escape_max_w{0.6}, escape_reverse_penalty{2.0}, escape_pen_tol{0.002}, escape_slack{0.03}, escape_pen_weight{10.0};
+  // cost weights
+  double w_path{6.0}, w_progress{4.0}, w_heading{2.0}, w_obstacle{1.0}, w_smooth{0.2}, w_change{0.3};
+  double lookahead{1.2}, goal_slowdown{0.6};
+  double warm_start_max_age_s{0.4};
+};
+
+struct CoreStats
+{
+  double compute_ms{0.0};
+  int iterations{0}, evaluations{0}, t_max{0};
+  int seed_best{-1};                // which seed was best at the start (-1: a random individual)
+  bool warm_start{false};
+  bool escape{false};               // escape mode was active this cycle
+  double start_pen{0.0};            // deepest penetration at the start pose (m)
+  double cost{0.0}, violation{0.0};
+};
+
+struct CoreOutput
+{
+  double v{0.0}, w{0.0};
+  bool feasible{true};
+  CoreStats stats;
+  int n_traj{0};
+  std::array<Pose2, kMaxSteps + 1> traj{};
+};
+
+class ControllerCore
+{
+public:
+  explicit ControllerCore(const CoreParams & p) {setParams(p);}
+  void setParams(const CoreParams & p);
+  const CoreParams & params() const {return p_;}
+
+  LocalGrid & grid() {return grid_;}
+  // Plan in the grid frame, ordered from the robot towards the goal (the plugin prunes behind the robot).
+  void setPlan(const std::vector<Vec2> & plan);
+  void reset() {prev_valid_ = false;}
+  void setSpeedLimit(double v) {speed_limit_ = v;}
+  // Path length from the robot to the true goal (the plan given to setPlan may be cropped to the window).
+  void setRemainingDistance(double d) {remaining_ = d;}
+
+  // `now_s` is any monotonic time in seconds (used for the age of the warm start).
+  CoreOutput compute(const Pose2 & robot, double v0, double w0, double now_s);
+
+private:
+  struct Target
+  {
+    Vec2 p;
+    double tangent{0.0};
+    double goal_dist{0.0};          // straight-line distance robot -> end of plan
+  };
+  Target findTarget(const Pose2 & robot) const;
+  Evaluation evaluate(const double * x, const Pose2 & robot, double v0, double w0, const Target & tg,
+    const double * base, CoreOutput * out) const;
+  void profile(const double * knots, double v0, double w0, double * vs, double * ws) const;
+
+  CoreParams p_;
+  LocalGrid grid_;
+  std::vector<Vec2> plan_;
+  Emra emra_;
+  double speed_limit_{-1.0};
+  double remaining_{-1.0};
+  // previous solution (absolute knot values) for the warm start
+  bool prev_valid_{false};
+  double prev_time_{0.0};
+  std::array<double, kMaxKnots> prev_v_{}, prev_w_{};
+  double prev_cmd_v_{0.0}, prev_cmd_w_{0.0};
+  // circles covering the footprint
+  std::array<double, 3> cx_{};
+  double cr_{0.19};
+  // per cycle: penetration of every circle at the start pose and the resulting mode
+  std::array<double, 3> pen0_{};     // per circle; in escape mode every circle may reach start_pen + escape_slack
+  double pen_allow_{0.0};
+  bool escape_{false};
+};
+
+}  // namespace agrobot_emra_controller
