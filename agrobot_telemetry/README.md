@@ -37,7 +37,7 @@ map; a button for another mode first shuts the running one down). Panels: state 
 lifecycle state of every lifecycle node it started (`active` green, `inactive` / `unconfigured` yellow,
 missing red), diagnostics of the whole launch (one entry per node, plus the launch itself) and its live
 log. Services: `/autonomy_manager/{start_explore,start_mapping,start_localization,start_gps,stop}`;
-parameters `map_name`, `extra_args` (e.g. `use_emra:=true`), `sim`.
+parameters `map_name`, `extra_args` (extra `autonomy.launch.py` arguments), `sim`.
 
 ### LiDAR control (Engineering layout, bottom right)
 

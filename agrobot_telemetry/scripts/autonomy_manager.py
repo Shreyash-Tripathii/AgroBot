@@ -12,7 +12,7 @@ autonomy_manager: start, switch and shut down agrobot_navigation's autonomy.laun
                              hardware_id "nav_lifecycle"  lifecycle state of every lifecycle node in it
 
 Parameters: sim (bool, passes sim:=true), map_name (used by mapping to save / localization to load),
-extra_args (string, e.g. "use_emra:=true"), stop_timeout (s, graceful shutdown before SIGTERM / SIGKILL).
+extra_args (string of extra autonomy.launch.py arguments), stop_timeout (s, graceful shutdown before SIGTERM / SIGKILL).
 """
 import os
 import re
