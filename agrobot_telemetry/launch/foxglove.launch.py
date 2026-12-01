@@ -61,7 +61,10 @@ def generate_launch_description():
 
     autonomy = Node(
         package='agrobot_telemetry', executable='autonomy_manager.py', name='autonomy_manager',
-        output='screen', parameters=[{'use_sim_time': sim, 'sim': sim}],
+        output='screen', parameters=[{
+            'use_sim_time': sim, 'sim': sim,
+            # appended to every autonomy.launch.py the buttons start
+            'extra_args': ParameterValue(['use_emra:=', LaunchConfiguration('use_emra')], value_type=str)}],
         condition=IfCondition(LaunchConfiguration('autonomy_manager')),
     )
 
@@ -87,6 +90,8 @@ def generate_launch_description():
                               description='Run arm_commander (plan/execute services for the Arm Planner panel)'),
         DeclareLaunchArgument('autonomy_manager', default_value='true',
                               description='Run autonomy_manager (start / stop autonomy.launch.py from Foxglove)'),
+        DeclareLaunchArgument('use_emra', default_value='false',
+                              description='true = EMRA global planner for the autonomy buttons'),
         DeclareLaunchArgument('studio', default_value='false',
                               description='Open Foxglove Studio connected to the bridge'),
         bridge, monitor, commander, autonomy, studio,
