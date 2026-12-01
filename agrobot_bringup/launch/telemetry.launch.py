@@ -5,6 +5,7 @@ Telemetry / operator-side launch for the SECOND RPi (the one that is not wired t
   ros2 launch agrobot_bringup telemetry.launch.py
   ros2 launch agrobot_bringup telemetry.launch.py autonomy:=true                 # explore (default)
   ros2 launch agrobot_bringup telemetry.launch.py autonomy:=true mode:=localization map_name:=field1
+  controller:=dwb|emra  -> local controller for autonomy (both autonomy:=true and the Foxglove autonomy buttons)
   mode:=explore | mapping | localization  (explore = autonomy mapping + explore:=true)
 
 DDS discovery is limited to the RPis, so the laptop never joins the ROS graph: it only opens a
@@ -52,6 +53,7 @@ def _autonomy(context):
         'mode': 'mapping' if mode == 'explore' else mode,
         'explore': 'true' if mode == 'explore' else 'false',
         'map_name': LaunchConfiguration('map_name'),
+        'controller': LaunchConfiguration('controller'),
     })]
 
 
@@ -65,6 +67,8 @@ def generate_launch_description():
         DeclareLaunchArgument('arm_commander', default_value='true',
                               description='Run the plan/execute services used by the Arm Planner panel'),
         DeclareLaunchArgument('monitor', default_value='true', description='Run telemetry_monitor'),
+        DeclareLaunchArgument('controller', default_value='dwb',
+                              description='dwb | emra: local controller for autonomy (also for the Foxglove buttons)'),
         DeclareLaunchArgument('autonomy', default_value='false',
                               description='Also launch agrobot_navigation autonomy.launch.py'),
         DeclareLaunchArgument('mode', default_value='explore',
@@ -77,6 +81,6 @@ def generate_launch_description():
              condition=IfCondition(lc('lidar'))),
         _include('agrobot_telemetry', 'foxglove.launch.py', {
             'port': lc('port'), 'address': lc('address'),
-            'arm_commander': lc('arm_commander'), 'monitor': lc('monitor')}),
+            'arm_commander': lc('arm_commander'), 'monitor': lc('monitor'), 'controller': lc('controller')}),
         OpaqueFunction(function=_autonomy),
     ])

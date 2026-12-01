@@ -1,0 +1,5 @@
+<library path="agrobot_emra_controller_plugin">
+  <class type="agrobot_emra_controller::EmraController" base_class_type="nav2_core::Controller">
+    <description>Receding-horizon local controller optimised with the Enhanced Mud Ring Algorithm.</description>
+  </class>
+</library>
