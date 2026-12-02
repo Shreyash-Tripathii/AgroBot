@@ -1,0 +1,5 @@
+<library path="emra_nav_timed_controller">
+  <class type="emra_nav_experiments::TimedController" base_class_type="nav2_core::Controller">
+    <description>Wraps any Nav2 controller and publishes the duration of every computeVelocityCommands call.</description>
+  </class>
+</library>

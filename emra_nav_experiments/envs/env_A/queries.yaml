@@ -1,0 +1,12 @@
+q1:
+  goal: [-0.933, 0.073, 0.0]
+  real_robot: true
+  start: [3.1, 2.442, 3.1416]
+q2:
+  goal: [-0.002, 1.61, 0.0]
+  real_robot: false
+  start: [2.948, 0.178, 1.5708]
+q3:
+  goal: [1.626, 1.18, 0.0]
+  real_robot: false
+  start: [0.773, 0.078, 1.5708]

@@ -1,0 +1,3 @@
+__pycache__/
+envs/worlds/
+config/navigate_to_pose_smoothed.xml
