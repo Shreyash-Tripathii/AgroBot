@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from lib import configs, geom, metrics, rosio, worlds
+from lib import configs, crossing, geom, metrics, rosio, worlds
 
 KIDNAP_CAP = 60.0
 AMCL_STILL_S, AMCL_TOTAL_S, AMCL_SPIN_W, AMCL_TURNS = 10.0, 35.0, 0.5, 2.0
@@ -278,7 +278,7 @@ class Navigate(Executor):
                     rows.append((rel, *p.gt, *est, p.v if gh else 0.0, p.w if gh else 0.0))
                     ob = self.backend.obstacle_xy() if obstacle['state'] in ('moving', 'done') else None
                     obst_rows.append((ob[0], ob[1], worlds.OBSTACLE_RADIUS) if ob and ob[0] < 15 else (float('nan'),) * 3)
-                    self.obstacle_logic(t, obstacle, goal, env, now, gh is not None)
+                    self.obstacle_logic(t, obstacle, env, now, gh is not None)
                     if t.get('kidnap') and gh is not None:
                         self.kidnap_logic(t, kidnap, rows, rel)
                 if result is not None and result.done():
@@ -353,19 +353,22 @@ class Navigate(Executor):
         self.stop_stack()
         return res
 
-    def obstacle_logic(self, t, ob, goal, env, now, active):
-        """The cylinder crosses the planned path: triggered by the robot's progress along its FIRST plan, so that both
-        reach the crossing point together at nominal speed."""
+    def obstacle_logic(self, t, ob, env, now, active):
+        """The cylinder crosses the path at the fixed place of this arena (envs/env_*/queries.yaml, lib/crossing.py),
+        started by the robot's progress along the reference path, so that every run sees the same encounter."""
         p = self.probe
-        if ob['state'] == 'wait' and active and p.plans:
+        if ob['state'] == 'wait' and active:
             if ob['plan'] is None:
-                ob['plan'] = crossing(p.plans[0][1], geom.blocks_of(env))
+                d = geom.queries(env)['dynamic']
+                path, s = crossing.arc(d['ref_path'])
+                ob['plan'] = dict(path=path, s=s, **d['crossing'])
             c = ob['plan']
             d = np.hypot(c['path'][:, 0] - p.gt[0], c['path'][:, 1] - p.gt[1])
             if c['s'][int(d.argmin())] >= c['s_trigger']:
+                run = np.subtract(c['end'], c['start'])
                 self.backend.place_obstacle(c['start'])
-                self.backend.move_obstacle(c['vel'])
-                ob.update(state='moving', until=now + c['duration'])
+                self.backend.move_obstacle(worlds.OBSTACLE_SPEED * run / np.linalg.norm(run))
+                ob.update(state='moving', until=now + float(np.linalg.norm(run)) / worlds.OBSTACLE_SPEED)
         elif ob['state'] == 'moving' and now >= ob['until']:
             self.backend.move_obstacle((0.0, 0.0))
             self.backend.place_obstacle((20.0, 20.0))
@@ -391,22 +394,3 @@ def recovered(rows, kidnap_t, hold):
     if len(tail) < 10:
         return False
     return bool(metrics.within(*metrics.pose_errors(tail[:, 4:7], tail[:, 1:4]), metrics.TIGHT).all())
-
-
-def crossing(plan, blocks, frac=0.6, lead_m=1.0, v_robot=configs.V_MAX, speed=worlds.OBSTACLE_SPEED):
-    path = metrics.resample(np.array(plan), 0.05)
-    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
-    s_cross = max(frac * s[-1], min(lead_m + 0.2, s[-1]))
-    i = int(np.searchsorted(s, s_cross).clip(2, len(s) - 3))
-    tang = path[i + 2] - path[i - 2]
-    tang = tang / np.linalg.norm(tang)
-    lead = lead_m / v_robot * speed                            # obstacle distance to the crossing point at the trigger
-    best = None
-    for sign in (1.0, -1.0):                                   # come from the side with more open space
-        n = sign * np.array([-tang[1], tang[0]])
-        free = next((d for d in np.arange(0.05, lead + 1e-9, 0.05) if geom.dist_to_boxes(path[i] + d * n, blocks)[0] < 0.05), lead)
-        if best is None or free > best[0]:
-            best = (free, n)
-    n = best[1]
-    return {'path': path, 's': s, 's_trigger': float(max(0.0, s[i] - lead_m)), 'cross': path[i].tolist(),
-            'start': (path[i] + lead * n).tolist(), 'vel': (-speed * n).tolist(), 'duration': float(2 * lead / speed)}

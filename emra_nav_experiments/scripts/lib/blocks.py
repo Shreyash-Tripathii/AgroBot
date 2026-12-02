@@ -48,9 +48,9 @@ def l2():
             for k, ps in enumerate(poses('L2', v, N_L2))]
 
 
-def _nav(ident, env, cond, rep, cap, **kw):
-    q = geom.queries(env)['q1']
-    return dict(id=ident, world=env, env=env, condition=cond, rep=rep, seed=rep + 1, start=list(map(float, q['start'])),
+def _nav(ident, env, cond, rep, cap, world=None, **kw):
+    q = geom.queries(world or env)['q1']
+    return dict(id=ident, world=world or env, env=env, condition=cond, rep=rep, seed=rep + 1, start=list(map(float, q['start'])),
                 goal=list(map(float, q['goal'])), cap_s=float(cap), **kw)
 
 
@@ -66,10 +66,16 @@ def l3():
 
 
 def c1(dynamic=False):
+    """C1 runs in the real arenas. C2 (dynamic) runs in the same shapes scaled x2 (world A2 / B2), which leave room for a
+    moving obstacle; `env` stays A / B for the tables."""
     out = []
     for env in ENVS:
         for r, cond in runner.interleave(range(N_NAV), configs.CONTROLLERS, (5200 if dynamic else 5100) + ord(env)):
-            out.append(_nav(f'{env}_r{r}_{cond}', env, cond, r, 90, controller=cond, obstacle=dynamic, expected_s=30.0))
+            if dynamic:
+                out.append(_nav(f'{env}2_r{r}_{cond}', env, cond, r, 150, world=env + '2', controller=cond, obstacle=True,
+                                expected_s=60.0))
+            else:
+                out.append(_nav(f'{env}_r{r}_{cond}', env, cond, r, 90, controller=cond, obstacle=False, expected_s=30.0))
     return out
 
 
