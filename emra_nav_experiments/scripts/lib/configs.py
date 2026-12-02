@@ -4,10 +4,12 @@ Rules (Section 3 of the task): only the component under test changes. Shared by 
   - both costmaps: inflation_radius 0.45 m, cost_scaling_factor 4.0   (decided by Shreyash, 2026-12-02)
   - limits: v 0.26 m/s, omega 1.0 rad/s, acc 2.5 / 3.2 (the real robot)
   - controller_frequency 20 Hz, NavFn unless the condition says otherwise
+  - no replanning within 0.4 m of the goal (bench_bt)
 """
 import copy
 import json
 import os
+import xml.etree.ElementTree as ET
 
 import yaml
 
@@ -113,16 +115,33 @@ def smoother_block(name, emra_params, seed=1):
 
 
 SMOOTHER_ID = 'bench_smoother'
+BT_DEFAULT = '/opt/ros/jazzy/share/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml'
+REPLAN_STOP_M = 0.4
 
 
-def bench_bt():
-    """The EMRA stack's behaviour tree with a neutral smoother id, used for every smoother."""
-    text = open(BT_EMRA).read().replace('smoother_id="EmraSmoother"', f'smoother_id="{SMOOTHER_ID}"')
-    assert SMOOTHER_ID in text, 'behaviour tree has no SmoothPath node'
-    path = os.path.join(geom.PKG, 'config', 'navigate_to_pose_smoothed.xml')
-    if not os.path.isfile(path) or open(path).read() != text:
+def bench_bt(smoothed=True):
+    """Behaviour tree of a run: Nav2's default replanning tree, or the EMRA stack's (default + SmoothPath, with a neutral
+    smoother id used for every smoother). ONE change in both, for every condition alike: no replanning once the robot is
+    within REPLAN_STOP_M of the goal. Each new plan resets the goal checker and the controllers' goal state, and during a
+    turn on the spot at the goal the robot then alternates between turning and re-approaching until it times out."""
+    text = open(BT_EMRA if smoothed else BT_DEFAULT).read()
+    if smoothed:
+        text = text.replace('smoother_id="EmraSmoother"', f'smoother_id="{SMOOTHER_ID}"')
+        assert SMOOTHER_ID in text, 'behaviour tree has no SmoothPath node'
+    root = ET.fromstring(text)
+    rate = next(root.iter('RateController'))
+    plan = rate[0]
+    assert plan.get('name') == 'ComputePathToPose', 'unexpected behaviour tree'
+    keep = ET.Element('Fallback', name='NoReplanNearGoal')
+    ET.SubElement(keep, 'GoalReached', goal='{goal}', global_frame='map', robot_base_frame='base_footprint')
+    rate.remove(plan)
+    keep.append(plan)
+    rate.append(keep)
+    out = ET.tostring(root, encoding='unicode') + '\n'
+    path = os.path.join(geom.PKG, 'config', f'navigate_to_pose_{"smoothed" if smoothed else "plain"}.xml')
+    if not os.path.isfile(path) or open(path).read() != out:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        open(path, 'w').write(text)
+        open(path, 'w').write(out)
     return path
 
 
@@ -140,12 +159,12 @@ def build(localizer='AMCL', planner='NAVFN', smoother='NONE', controller='DWB', 
                                         e['controller_server']['ros__parameters']['FollowPath'], seed)
     if PLANNER[planner] is not None:
         p['planner_server']['ros__parameters']['GridBased'] = copy.deepcopy(PLANNER[planner])
-    bt = None
+    p['bt_navigator']['ros__parameters']['goal_reached_tol'] = REPLAN_STOP_M
     ss = p['smoother_server']['ros__parameters']
     if smoother != 'NONE':
         ss.clear()
         ss.update({'use_sim_time': False, 'smoother_plugins': [SMOOTHER_ID], SMOOTHER_ID: smoother_block(smoother, e, seed)})
-        bt = bench_bt()       # ComputePathToPose -> SmoothPath(smoother_id="bench_smoother") -> FollowPath
+    bt = bench_bt(smoother != 'NONE')
     if localizer == 'EMRA_L':
         p.pop('amcl', None)
         loc = copy.deepcopy(e['emra_localizer']['ros__parameters'])

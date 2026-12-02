@@ -1,7 +1,8 @@
 # EMRA-Nav experiments: changes, choices, known issues
 
-Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v4`
-(v3 = v2 plus the harness fixes found in Gazebo; v4 = v3 plus new arenas for C2 only; the methods are the same).
+Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v5`
+(v3 = v2 plus the harness fixes found in Gazebo; v4 = new arenas for C2; v5 = v4 plus EMRA-C moving-obstacle
+prediction, a method change).
 (`emra-nav-results-v1` is the same harness with the old kidnap rule; nothing was run with it in Gazebo).
 
 ## Plugin changes (defaults keep the behaviour)
@@ -15,6 +16,36 @@ None of these changes the method.
 
 Earlier the same day (already in main 33fad6b, describe in the paper as the method): EMRA-C cost now measures progress
 along the plan, tracks plan heading, adds a plan-following seed and slows before bends.
+
+## METHOD CHANGE: EMRA-C moving-obstacle prediction (v5, 2026-12-02) - the paper must describe it
+**Problem.** In C2 (x2 arenas) all four controllers, EMRA-C included, drove into the crossing cylinder in all 8 smoke
+runs: each treats the costmap as static, and a cylinder still 0.6-0.8 m beside the path gives no reason to stop.
+**Change (asked for by Shreyash).** EMRA-C tracks lidar clusters, estimates their velocity and keeps its rollouts clear
+of their constant-velocity prediction, including 2 s of standing at the end pose (details: controller README).
+Parameter `dynamic_obstacles.enabled`: default false (previous behaviour), true in `nav2_params_emra.yaml`, so EMRA_C
+in C1 / C2 / F1 uses it. DWB, MPPI and RPP are unchanged Nav2 plugins without prediction: C2 therefore compares
+"with vs without motion prediction", which the paper must say. Tests: 4 new unit tests (tracker; crossing at 60 / 90 /
+120 deg from both sides avoided with perfect perception; no change without moving obstacles).
+
+**Gazebo smoke with it (v5, x2 arenas, 3 runs per controller and arena; not the paper's runs):** EMRA_C 6/6 reached the
+goal without contact (closest 0.21-0.22 m to the cylinder, no timeouts, 42-62 s against 36-50 s for the others, which
+drove through); DWB, MPPI and RPP were hit in all 18. Controller cycle p95 12-16 ms, max about 21 ms (50 ms period). C1 smoke in
+the real arenas, EMRA_C 3 per arena: 6/6 reached the goal, no contact; in Env A 2 of 3 needed recoveries ("Failed to
+make progress") after reaching the goal area (the open Env A goal question below). Not benchmarked on the Raspberry Pi.
+
+## Goal-approach fix (v5, 2026-12-02) - found in the F1 smoke runs
+**Problem.** Env A needs a half turn on the spot at the goal. The tree replans at 1 Hz; each new plan resets the goal
+checker's "position reached" memory and the controllers' goal state, and the skid-steer drifts across the 0.25 m
+tolerance while turning. DWB (both localizers) and EMRA-C alternated between turning and re-approaching (F1 smoke: 3 of
+4 stacks in Env A needed 3-7 recoveries or timed out).
+**Changes.** (1) Experiment trees, EVERY navigation run (F1, C1, C2, L3) alike: no replanning once within 0.4 m of the
+goal (`configs.bench_bt`, Nav2 `GoalReached`). The robot's own trees are unchanged: say so in the paper. (2) EMRA-C
+(method detail, also on the robot): final alignment is entered at 0.2 m of path left, then judged by the straight
+distance to the goal and kept up to 0.375 m until the heading is done.
+**Verified (Gazebo smoke):** Env A, DWB, DWB + EMRA-L and MPPI stacks 2/2 each with the tree change, full EMRA stack
+4/4 after change (2) (all 27-32 s, no recoveries); Env B all four stacks; C2 EMRA_C once per x2 arena. C1 was not
+re-run after change (2).
+With a latched goal checker, "success" runs can end 0.25-0.35 m from the goal in ground truth after the turn.
 
 ## METHOD CHANGE: EMRA-L kidnap detection (v2, 2026-12-02) - the paper must describe it
 **Problem.** Old rule: LOST after 15 consecutive tracking updates with score < 0.20 (or outside the gate). In the first
@@ -115,19 +146,13 @@ not in `~/emra_nav_results`). NOT run: T1 on the Raspberry Pi.
   every measured trial of L1, and L1b stores only the scan and the ground-truth pose.
 
 ### Open questions about the trial design (smoke runs, one repetition; nothing changed, Shreyash decides)
-- C2 in the x2 arenas (one smoke run per controller and arena, 2026-12-02): the cylinder is visible for its whole approach
-  (2.0-2.5 m away when it appears) and a separate check showed lidar and local costmap see it standing and moving. All
-  8 runs still ended in contact. By geometry a robot that stops 0.41 m (A2) / 0.51 m (B2) short of the meeting point is
-  not touched, but at that moment (1.6 / 2.0 s ahead) the cylinder is still 0.63 / 0.78 m beside the path, and a
-  controller that treats it as standing still has no reason to stop. DWB and EMRA-C did not slow before contact in A2;
-  RPP and MPPI braked late. Open: Shreyash decides whether the meeting timing changes.
+- (C2, resolved by the EMRA-C method change v5) with the v4 controllers all 8 smoke runs in the x2 arenas ended in
+  contact: avoiding it needs a stop 0.41 m (A2) / 0.51 m (B2) short of the meeting point while the cylinder is still
+  0.63 / 0.78 m beside the path. The timing was NOT changed.
 - (C2, resolved) in the real-size arenas the cylinder came out of walls too late to avoid (Arena B: 3 of 4 controllers
   hit, first sight about 0.2 s before contact; Arena A: 4 of 4). Replaced by the x2 arenas and the fixed crossing above;
   C2 had no real runs yet.
-- Arena A query q1 needs a half turn at the goal. In F1 both stacks with EMRA-L (ONLY_L with DWB, EMRA_FULL with
-  EMRA-C) reached the goal area and then alternated between turning to the goal heading and driving back to the goal
-  point until the 90 s cap (7 recoveries). The AMCL stacks and all C1 controllers (AMCL) succeeded, DWB and RPP ending
-  0.31 m from the goal in ground truth (tolerance 0.25 m, judged on the estimate).
+- (resolved, see "Goal-approach fix") the half turn at the Env A goal stalled three of the four F1 stacks.
 
 ## Seen while testing on the stand-in (not results; watch for them)
 - EMRA-L refused to fix in the symmetric arena (ambiguous), as designed.

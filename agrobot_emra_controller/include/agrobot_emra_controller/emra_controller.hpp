@@ -1,6 +1,7 @@
 #pragma once
 // Nav2 local controller plugin: EMRA receding-horizon trajectory optimisation (see controller_core.hpp).
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include "nav2_core/controller.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp_lifecycle/lifecycle_publisher.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
 #include "std_msgs/msg/float64_multi_array.hpp"
 
 namespace agrobot_emra_controller
@@ -49,7 +51,16 @@ private:
   double plan_window_m_{3.0};
   double rotate_gain_{2.0};
   double rotate_max_w_{0.6};
+  bool aligning_{false};
   std::vector<Vec2> local_plan_;
+  // moving obstacles (dynamic_obstacles.enabled): lidar tracker in the costmap frame
+  bool dyn_enabled_{false};
+  double dyn_hold_stall_m_{2.5};
+  DynamicTracker tracker_;
+  std::mutex tracker_mutex_;
+  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;
+  void onScan(const sensor_msgs::msg::LaserScan::SharedPtr msg);
+  rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr moving_pub_;
   rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr traj_pub_;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Float64MultiArray>::SharedPtr stats_pub_;
 };
