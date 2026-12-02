@@ -29,7 +29,7 @@ def save_csv(path, header, rows):
 
 class Executor:
     def __init__(self, logdir, backend='gz'):
-        rosio.ros_env()
+        rosio.ros_env(backend)
         import rclpy
         self.rclpy = rclpy
         rclpy.init()

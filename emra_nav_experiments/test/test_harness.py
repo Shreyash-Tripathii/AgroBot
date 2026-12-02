@@ -4,6 +4,7 @@ import json
 import math
 import os
 import subprocess
+import time
 import zipfile
 
 import numpy as np
@@ -46,7 +47,9 @@ def test_configs_differ_only_in_the_component_under_test():
         assert ('emra_localizer' in p) == (configs.STACKS[name][0] == 'EMRA_L')
         yaml.safe_load(yaml.safe_dump(p))
     p, _ = configs.build(localizer='EMRA_L')
-    assert p['emra_localizer']['ros__parameters']['set_initial_pose'] is False
+    loc = p['emra_localizer']['ros__parameters']
+    assert loc['set_initial_pose'] is False
+    assert loc['track']['loss']['adaptive'] is True and loc['clear_costmaps_on_relocalize'] is True       # the v2 kidnap rule
     s1 = configs.build_s1()
     assert len(s1['smoother_server']['ros__parameters']['smoother_plugins']) == 8
     assert {s1['smoother_server']['ros__parameters'][f'EMRA_S_{k}']['random_seed'] for k in range(1, 6)} == {1, 2, 3, 4, 5}
@@ -108,6 +111,8 @@ def test_runner_stops_after_three_errors_and_dry_run(tmp_path, capsys):
     r = make(tmp_path / 'y', T('a', 'b'), log, extra=['--smoke', '1'])
     r.run()
     assert (tmp_path / 'y_smoke/T/runs/a').is_dir() and not (tmp_path / 'y').exists()
+    make(tmp_path / 'z', T('a'), log, extra=['--smoke', '1', '--backend', 'fake']).run()
+    assert (tmp_path / 'z_fake/T/runs/a').is_dir() and not (tmp_path / 'z_smoke').exists()
 
 
 @pytest.mark.parametrize('block', ['L1', 'L1b', 'F1', 'C1', 'C2', 'L2', 'L3', 'S1'])
@@ -141,6 +146,36 @@ def test_gazebo_interface_without_gazebo():
     assert b.probe.gt == (1.5, 0.0, 0.0) and b.obstacle_xy() == (3.0, 0.0)
     text, name = worlds.sdf_text('A')
     assert name == 'emra_A' and 'model name="obstacle"' in text and text.count('<collision name="c') == len(geom.blocks_of('A')) + 1
+
+
+def test_only_one_harness_and_only_own_processes_are_killed(tmp_path, monkeypatch):
+    from lib import rosio
+    lock = str(tmp_path / 'lock')
+    holder = subprocess.Popen(['python3', '-c', f'import sys,time; sys.path.insert(0, {os.path.join(geom.PKG, "scripts")!r}); '
+                               f'from lib import rosio; rosio.acquire_lock({lock!r}); print("held", flush=True); time.sleep(30)'],
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == 'held'
+        monkeypatch.setattr(rosio, '_lock', None)
+        with pytest.raises(SystemExit, match='another experiment harness is running'):
+            rosio.acquire_lock(lock)
+    finally:
+        holder.kill()
+        holder.wait()
+    monkeypatch.setattr(rosio, '_lock', None)
+    rosio.acquire_lock(lock).close()
+    # kill_leftovers leaves processes of other ROS domains alone
+    marker = 'emra_nav_test_marker'
+    other = subprocess.Popen(['python3', '-c', f'import time  # {marker}\ntime.sleep(30)'], env={**os.environ, 'ROS_DOMAIN_ID': '5'})
+    mine = subprocess.Popen(['python3', '-c', f'import time  # {marker}\ntime.sleep(30)'], env={**os.environ, 'ROS_DOMAIN_ID': '81'})
+    try:
+        monkeypatch.setenv('ROS_DOMAIN_ID', '81')
+        time.sleep(0.3)
+        rosio.kill_leftovers([marker])
+        assert mine.wait(timeout=5) != 0 and other.poll() is None
+    finally:
+        other.kill()
+        mine.kill()
 
 
 def test_obstacle_crossing_geometry():

@@ -1,4 +1,4 @@
-# Filled from the source of branch emra-nav-experiments (tag emra-nav-results-v1). UNKNOWN = not determinable.
+# Filled from the source of branch emra-nav-experiments (tag emra-nav-results-v2). UNKNOWN = not determinable.
 platform:
   ros2_distro: jazzy
   nav2_version: 1.3.13
@@ -45,7 +45,12 @@ emra_l:
   tracking: {update: "on 0.02 m / 0.02 rad of odometry or after 1 s", window: [0.25 m, 0.17 rad], pop: 16, iterations: 25,
              prior: "0.05 * squared Mahalanobis distance from the odometry prediction (sigma 0.15 m, 0.20 rad)",
              gate: [0.30 m, 0.35 rad], covariance: "from the curvature of the score at the optimum"}
-  kidnap_detection: "15 consecutive updates with score < 0.20 or outside the gate -> LOST -> global search (no motion)"
+  kidnap_detection:
+    weak_update: "score < max(0.35, 0.65 * reference) or refined pose outside the gate"
+    reference: "starts at the score of the fix; exponential average (alpha 0.05) of the non-weak scores"
+    lost: "5 weak among the last 8 updates -> LOST: odometry pose is held, global search on a new scan every 2 s, the robot is never moved"
+    on_relocalization: "both costmaps cleared"
+    nav2: "not informed: Nav2 keeps executing while the pose is wrong or LOST (the same is true of AMCL)"
   outputs: "TF map->odom (20 Hz, stamped +0.5 s), /amcl_pose (AMCL type and QoS), /particle_cloud (candidate modes)"
 emra_s:
   decision_vector: "2 N displacements of the interior control points of a cubic B-spline placed along the input path (N = round(L / 0.75), 3..24), each in +-0.6 m"

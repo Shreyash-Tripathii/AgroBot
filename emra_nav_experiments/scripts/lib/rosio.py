@@ -1,9 +1,11 @@
 """Everything that touches ROS / Gazebo: process control, the two world backends and the measuring node."""
+import fcntl
 import json
 import math
 import os
 import signal
 import subprocess
+import sys
 import time
 
 import numpy as np
@@ -20,15 +22,52 @@ SIM_PROCS = ['gz sim', 'lib/ros_gz_bridge/parameter_bridge', 'lib/ros_gz_image/i
 CPU_NAV = NAV_PROCS[:9]
 
 
-def ros_env():
-    """A private, localhost-only DDS domain: the experiments never touch the robot network."""
-    os.environ.setdefault('ROS_DOMAIN_ID', os.environ.get('EMRA_DOMAIN', '79'))
+LOCK = os.environ.get('EMRA_NAV_LOCK', '/tmp/emra_nav_harness.lock')
+REAL_DOMAIN, FAKE_DOMAIN = '79', '81'
+_lock = None
+
+
+def acquire_lock(path=LOCK):
+    """Only one harness at a time on this computer: two would share CPU, spoil each other's timings and, in one DDS
+    domain, mix two simulators (/clock and /tf of both -> TF_OLD_DATA floods). Held until the process exits."""
+    global _lock
+    if _lock is not None:
+        return _lock
+    f = open(path, 'a+')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.seek(0)
+        raise SystemExit(f'another experiment harness is running ({f.read().strip() or "unknown"}); wait for it or stop it first')
+    f.seek(0)
+    f.truncate()
+    f.write(f'pid {os.getpid()}: {" ".join(sys.argv)}\n')
+    f.flush()
+    _lock = f
+    return f
+
+
+def ros_env(backend='gz'):
+    """A private, localhost-only DDS domain: the experiments never touch the robot network. The stand-in (fake) backend
+    has its own domain, so a test can never publish into a Gazebo session."""
+    acquire_lock()
+    os.environ['ROS_DOMAIN_ID'] = os.environ.get('EMRA_DOMAIN', FAKE_DOMAIN if backend == 'fake' else REAL_DOMAIN)
+    if backend == 'fake':
+        os.environ['ROS_DOMAIN_ID'] = os.environ.get('EMRA_FAKE_DOMAIN', FAKE_DOMAIN)
     os.environ['RMW_IMPLEMENTATION'] = 'rmw_cyclonedds_cpp'
     os.environ.pop('CYCLONEDDS_URI', None)
     os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
     os.environ.setdefault('GZ_PARTITION', 'emra_nav')
     if 'AMENT_PREFIX_PATH' not in os.environ:
         raise SystemExit('source /opt/ros/jazzy/setup.bash and ~/ros2_ws/install/setup.bash first (or use run.sh)')
+
+
+def domain_of(pid):
+    try:
+        env = open(f'/proc/{pid}/environ', 'rb').read().split(b'\0')
+    except OSError:
+        return None
+    return next((e.split(b'=', 1)[1].decode() for e in env if e.startswith(b'ROS_DOMAIN_ID=')), '0')
 
 
 def pids(pattern):
@@ -48,8 +87,12 @@ def pids(pattern):
 
 
 def kill_leftovers(patterns):
+    """Kill stale processes of THIS experiment domain only (never another ROS session, e.g. a stack you started by hand)."""
+    mine = os.environ.get('ROS_DOMAIN_ID', REAL_DOMAIN)
     for p in patterns:
         for pid in pids(p):
+            if domain_of(pid) != mine:
+                continue
             try:
                 os.kill(pid, signal.SIGKILL)
             except OSError:
@@ -144,6 +187,7 @@ class FakeBackend:
 
     def start(self, variant, pose):
         kill_leftovers(SIM_PROCS + NAV_PROCS)
+        self.probe.assert_quiet()
         self.proc = Proc(['python3', os.path.join(geom.PKG, 'scripts', 'lib', 'fake_world.py'), f'--variant={variant}',
                           '--pose=' + ','.join(map(str, pose))], os.path.join(self.logdir, f'sim_{variant}.log'))
         self.probe.wait_scan(60)
@@ -200,6 +244,7 @@ class GzBackend:
 
     def start(self, variant, pose):
         kill_leftovers(SIM_PROCS + NAV_PROCS)
+        self.probe.assert_quiet()
         sdf, self.world = self.world_file(variant)
         self.proc = Proc(['ros2', 'launch', 'agrobot_gazebo', 'sim.launch.py', 'gui:=false', 'moveit:=false', f'world:={sdf}',
                           f'x:={pose[0]}', f'y:={pose[1]}', f'yaw:={pose[2]}'], os.path.join(self.logdir, f'sim_{variant}.log'))
@@ -385,6 +430,20 @@ def make_probe():
 
         def clear_tf(self):
             self.tfb.clear()
+
+        def assert_quiet(self, timeout=25.0):
+            """Before a simulator is started nobody else may publish /clock or /scan in our domain. (A simulator that was
+            just killed stays visible until its DDS lease runs out, hence the wait.)"""
+            t0 = time.time()
+            self.spin(1.0)
+            while True:
+                n = {t: self.count_publishers(t) for t in ('/clock', '/scan')}
+                if not any(n.values()):
+                    return
+                if time.time() - t0 > timeout:
+                    raise RuntimeError(f'other publishers in ROS domain {os.environ.get("ROS_DOMAIN_ID")}: {n} - '
+                                       'stop the other simulation first')
+                self.spin(0.5)
 
         def wait_scan(self, timeout):
             self.scan = None
