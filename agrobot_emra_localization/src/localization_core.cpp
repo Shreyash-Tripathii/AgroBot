@@ -308,6 +308,19 @@ GlobalResult globalSearch(const LikelihoodField & f, const ScanPoints & scan_ful
   return res;
 }
 
+Attempt localizeGlobal(const LikelihoodField & f, const ScanPoints & scan, const GlobalParams & gp, const LocalParams & lp)
+{
+  const auto t0 = std::chrono::steady_clock::now();
+  Attempt a;
+  a.global = globalSearch(f, scan, gp);
+  if (a.global.ok) {
+    a.fix = refine(f, scan, a.global.candidates.front().pose, lp, false);
+    a.accepted = true;
+  }
+  a.elapsed_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  return a;
+}
+
 std::vector<float> simulateScan(const LikelihoodField & f, const Pose2 & robot, const Pose2 & lidar_in_base,
   int n, double angle_min, double angle_inc, double max_range)
 {

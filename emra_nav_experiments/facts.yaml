@@ -1,0 +1,77 @@
+# Filled from the source of branch emra-nav-experiments (tag emra-nav-results-v1). UNKNOWN = not determinable.
+platform:
+  ros2_distro: jazzy
+  nav2_version: 1.3.13
+  gazebo: harmonic (gz-sim 8.15.0)
+  desktop_cpu: 12th Gen Intel Core i5-12450H (12 threads)
+  robot_computer: "Raspberry Pi 4 (controller README); exact model/RAM UNKNOWN (record on the Pi: cat /proc/device-tree/model)"
+  robot: {drive: skid-steer (simulated as diff drive + yaw heading controller), footprint_m: [0.345, 0.305], footprint_padding_m: 0.0}
+  limits: {v_max_mps: 0.26, v_min_mps: 0.0, w_max_radps: 1.0, acc_v_mps2: 2.5, acc_w_radps2: 3.2, controller_hz: 20}
+  lidar_sim: {model: "RPLidar A1M8-like gpu_lidar", samples: 360, rate_hz: 8, range_m: [0.15, 12.0], noise_stddev_m: 0.01,
+              position_in_base_m: [0.1, 0.0], filter: "arm mask (laser_filters) /scan_raw -> /scan"}
+  costmaps: {resolution_m: 0.05, inflation_radius_m: 0.45, cost_scaling_factor: 4.0, local_size_m: [3, 3], local_update_hz: 5}
+  odometry: "robot_localization EKF (wheel odometry + IMU), as on the robot"
+shared_core:
+  one_library_for_all_three: false
+  detail: >
+    EMRA-L and EMRA-C use the same header (agrobot_emra_controller/include/.../emra.hpp, single thread, fixed-size arrays).
+    EMRA-S uses a second implementation (agrobot_emra_smoother/emra_optimizer.cpp, from the earlier planner study, multi-thread).
+    Both implement the same algorithm with the choices below; the paper must not claim a single shared binary core.
+  population: {EMRA_L_global: 40, EMRA_L_refine: 16, EMRA_L_track: 16, EMRA_C: 24, EMRA_S: 30}
+  tau: "t / T_max (iteration based). T_max is reduced after the first iterations so that the schedule fits the wall-clock budget."
+  a: "2 (1 - tau)  (Eq. 2)"
+  K_schedule: {early_tau_lt_0.3: "(2 a r - a)(1 - tau) + 0.1 N(0,1)  (Eq. 7)", mid_tau_lt_0.7: "(2 a r - a) exp(-tau/10)  (Eq. 8 as printed)",
+               late: "0.5 (2 a r - a)  (Eq. 9)", clamp: [-2, 2]}
+  moves: "|K| >= 1: exploration with velocity V = K V + U (X_rnd - X), |V| <= 0.2 (ub - lb)  (Eq. 3; V is our choice); else mud ring, Eqs. 4-6"
+  bounds: "clamp + Eq. 10 quadratic penalty added to the cost (weight 1)"
+  elitism: "per-individual greedy selection (a worse new position is discarded); leader replaced only if strictly better"
+  constraints: "Deb's feasibility rules (feasible beats infeasible; two infeasible: smaller violation)"
+  termination: "T_max, or no improvement for stall_iterations, or wall-clock budget"
+  rng: "mt19937_64, explicit seed per call"
+emra_l:
+  decision_vector: "(x, y, theta) offsets from a centre pose"
+  fitness: "mean over beams of exp(-d^2 / (2 * 0.1^2)), d = distance of the beam end point to the nearest obstacle SURFACE cell; 0 beyond 0.5 m"
+  scan_subsampling: {max_beams: 180, screening_beams: 40, range_m: [0.15, 8.0]}
+  global_search:
+    1_screen: "stratified grid over free space (0.2 m, 10 deg, clearance >= 0.15 m), top 4000 -> 16 distinct modes (0.5 m / 0.5 rad)"
+    2_refine: "EMRA around each mode (+-0.3 m, +-0.35 rad; pop 16, <= 40 iterations)"
+    3_global: "one EMRA over the whole map (pop 40, <= 120 iterations), seeded with the refined modes; non-free poses infeasible"
+    4_polish: "top 4 modes refined again (+-0.12 m, +-0.08 rad; pop 20, <= 60 iterations)"
+    accept: "best score >= 0.30 AND best / second distinct score >= 1.20"
+  declared_convergence: "state LOCALIZED (accepted global search)"
+  confidence: "score and uniqueness ratio, published on /emra_localizer/status (JSON) for every global search"
+  retry: "a new global search on a new scan every 2 s while not localized"
+  startup_spin: "implemented but disabled: the localizer never moves the robot"
+  tracking: {update: "on 0.02 m / 0.02 rad of odometry or after 1 s", window: [0.25 m, 0.17 rad], pop: 16, iterations: 25,
+             prior: "0.05 * squared Mahalanobis distance from the odometry prediction (sigma 0.15 m, 0.20 rad)",
+             gate: [0.30 m, 0.35 rad], covariance: "from the curvature of the score at the optimum"}
+  kidnap_detection: "15 consecutive updates with score < 0.20 or outside the gate -> LOST -> global search (no motion)"
+  outputs: "TF map->odom (20 Hz, stamped +0.5 s), /amcl_pose (AMCL type and QoS), /particle_cloud (candidate modes)"
+emra_s:
+  decision_vector: "2 N displacements of the interior control points of a cubic B-spline placed along the input path (N = round(L / 0.75), 3..24), each in +-0.6 m"
+  cost: "w_len 1.0 * L + 0.5 * bending + 1.0 * curvature excess over 2.0 1/m + 2.0 * Voronoi field + 0.5 * clearance deficit (desired safe_radius + 0.25) + 0.2 * costmap cost (integrals along the path)"
+  constraint: "footprint circle safe_radius 0.23 m clear of lethal cells (Deb); start zone relaxed within 0.5 m"
+  budget: {max_smoothing_time_s: 0.4, population: 30, max_iterations: 400, stall_iterations: 120, threads: 2, random_seed: 1}
+  validity_and_fallback: "only candidates passing an exact validator are returned (emra, scaled, spline of input, rounded input); otherwise the input path unchanged"
+  orientations: "tangent of the output path; goal orientation kept"
+emra_c:
+  decision_vector: "6 knots of (v, omega) over a 2.0 s horizon (12 numbers), as offsets from a base profile (previous solution shifted in time; first cycle: plan-following rollout)"
+  model: "unicycle, midpoint integration, dt 0.1 s"
+  cost: "8.0 mean path distance (Huber 0.03 m) + 1.5 mean (1 - cos heading error) + 4.0 plan length left to a point 1.2 m ahead (along the plan) + 1.0 final heading error^2 + 1.0 mean costmap cost + 0.2 smoothness + 0.3 change from last command"
+  constraint: "three circles covering the footprint must not penetrate lethal cells (Deb); existing penetration may not grow"
+  speed_rules: "v capped before bends: 0.7 * w_max / curvature (>= 0.1 m/s); linear slow-down within 0.6 m of the goal"
+  budget: {time_budget_ms: 20, population: 24, max_iterations: 60, stall_iterations: 15}
+  seeds: "base, plan-following rollout, pure pursuit, hold, stop, rotate (+ escape arc and reverse in escape mode)"
+  infeasible: "zero velocity; NoValidControl after 20 consecutive cycles or after a 4 s stall"
+  escape_mode: "if the start pose already penetrates: <= 0.12 m/s, <= 0.6 rad/s, must end outside the envelope"
+  goal: "inside the goal tolerance only the final heading is corrected (P control)"
+baselines:
+  source: "configs/<label>/ in this package holds every parameter file actually used; builder: scripts/lib/configs.py"
+  amcl: "the robot's AMCL block of nav2_params.yaml (500-5000 particles, likelihood field, 60 beams, update_min 0.1)"
+  dwb: "the robot's DWB block of nav2_params.yaml (20 x 20 samples, sim_time 1.7 s)"
+  mppi: "Nav2 bringup defaults (batch 2000, 56 steps of 0.05 s) with the robot's limits, vx_min 0, CostCritic consider_footprint, visualize off"
+  rpp: "Nav2 defaults with the robot's limits (lookahead 0.6 m, rotate to heading)"
+  simple_smoother: "defaults of the robot file (tolerance 1e-10, 1000 its, refinement)"
+  savitzky_golay: "plugin defaults"
+  constrained_smoother: "plugin defaults, minimum_turning_radius = v_max / w_max = 0.26 m"
+  smac2d_theta: "plugin defaults, tolerance 0.5, allow_unknown"

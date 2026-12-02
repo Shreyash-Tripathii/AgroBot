@@ -1,0 +1,22 @@
+corridors:
+  A_right_gap:
+    polygon:
+    - [2.524, 0.976]
+    - [3.624, 0.976]
+    - [3.624, 1.926]
+    - [2.524, 1.926]
+    centre_line:
+    - [3.074, 0.976]
+    - [3.074, 1.926]
+    width_m: 1.1
+    note: between the L-block and the right wall
+open_areas:
+  A_bottom:
+    polygon:
+    - [0.6, -0.3]
+    - [3.4, -0.3]
+    - [3.4, 0.9]
+    - [0.6, 0.9]
+    note: open floor at the bottom, right of the C arm, below the L-block
+blocks:
+  L_block_bbox: [1.274, 2.524, 0.976, 1.926]

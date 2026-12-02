@@ -113,6 +113,18 @@ struct LocalResult
 LocalResult refine(const LikelihoodField & f, const ScanPoints & scan, const Pose2 & centre, const LocalParams & p,
   bool use_prior);
 
+// One complete global localization attempt, exactly as the node performs it: global search and, when the result is
+// accepted, the final refinement on the same scan.
+struct Attempt
+{
+  GlobalResult global;
+  bool accepted{false};
+  LocalResult fix;                  // valid when accepted
+  double elapsed_s{0.0};
+};
+
+Attempt localizeGlobal(const LikelihoodField & f, const ScanPoints & scan, const GlobalParams & gp, const LocalParams & lp);
+
 // Ray-cast a synthetic 360-degree scan (tests / benchmark).
 std::vector<float> simulateScan(const LikelihoodField & f, const Pose2 & robot, const Pose2 & lidar_in_base,
   int n, double angle_min, double angle_inc, double max_range);

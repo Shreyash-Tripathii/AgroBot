@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -110,6 +111,7 @@ public:
     d("initial_pose.y", rclcpp::ParameterValue(0.0));
     d("initial_pose.yaw", rclcpp::ParameterValue(0.0));
     d("clear_costmaps_on_fix", rclcpp::ParameterValue(true));
+    d("random_seed", rclcpp::ParameterValue(0));     // offset of the search seeds (experiments: independent repeats)
   }
 
 protected:
@@ -137,6 +139,7 @@ protected:
     track_min_score_ = f("track.min_score"); gate_xy_ = f("track.gate_xy"); gate_th_ = f("track.gate_th");
     lost_scans_ = i("track.lost_scans");
     clear_on_fix_ = b("clear_costmaps_on_fix");
+    seed_offset_ = i("random_seed");
     if (b("set_initial_pose")) {
       pending_init_ = true;
       init_pose_ = {f("initial_pose.x"), f("initial_pose.y"), f("initial_pose.yaw")};
@@ -152,6 +155,8 @@ protected:
     cand_pub_ = create_publisher<geometry_msgs::msg::PoseArray>("emra_localizer/candidates", rclcpp::QoS(1).transient_local());
     state_pub_ = create_publisher<std_msgs::msg::String>("emra_localizer/state", rclcpp::QoS(1).transient_local());
     cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>(s("cmd_vel_topic"), 10);
+    status_pub_ = rclcpp::create_publisher<std_msgs::msg::String>(
+      get_node_topics_interface(), "emra_localizer/status", rclcpp::QoS(10));
     clear_clients_ = {
       create_client<nav2_msgs::srv::ClearEntireCostmap>("/global_costmap/clear_entirely_global_costmap"),
       create_client<nav2_msgs::srv::ClearEntireCostmap>("/local_costmap/clear_entirely_local_costmap")};
@@ -287,17 +292,18 @@ private:
     }
     if (state_ == State::LOST) {propagate(odom, stamp);}
     last_global_ = now;
-    gp_.seed = ++search_count_;
-    const loc::GlobalResult g = loc::globalSearch(field_, pts, gp_);
+    gp_.seed = static_cast<uint64_t>(seed_offset_) + ++search_count_;
+    const loc::Attempt attempt = loc::localizeGlobal(field_, pts, gp_, lp_);
+    const loc::GlobalResult & g = attempt.global;
     publishCandidates(g.candidates, stamp);
     if (g.candidates.empty()) {return;}
+    publishStatus(g.candidates.front().score, g.ratio, attempt.accepted, attempt.elapsed_s);
     const loc::Candidate & best = g.candidates.front();
     RCLCPP_INFO(get_logger(), "global search: best (%.2f, %.2f, %.0f deg) score %.3f, ratio %.2f, %zu modes, %d evals, %.0f ms",
       best.pose.x, best.pose.y, best.pose.th * 180 / M_PI, best.score, g.ratio, g.candidates.size(), g.evaluations,
       g.elapsed_s * 1e3);
-    if (g.ok) {
-      loc::LocalResult r = loc::refine(field_, pts, best.pose, lp_, false);
-      fix(r.pose, odom, r, stamp, "global search");
+    if (attempt.accepted) {
+      fix(attempt.fix.pose, odom, attempt.fix, stamp, "global search");
       return;
     }
     if (best.score < gp_.min_score) {
@@ -460,6 +466,17 @@ private:
     tf_bcast_->sendTransform(t);
   }
 
+  // confidence of the latest global search, for logging (plain publisher: also readable while not active)
+  void publishStatus(double score, double ratio, bool accepted, double elapsed_s)
+  {
+    std_msgs::msg::String m;
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), "{\"score\": %.4f, \"ratio\": %.4f, \"accepted\": %s, \"search_ms\": %.2f, \"search\": %lu}",
+      score, std::min(ratio, 1e6), accepted ? "true" : "false", elapsed_s * 1e3, static_cast<unsigned long>(search_count_));
+    m.data = buf;
+    status_pub_->publish(m);
+  }
+
   void publishCandidates(const std::vector<loc::Candidate> & c, const rclcpp::Time & stamp)
   {
     geometry_msgs::msg::PoseArray a;
@@ -538,6 +555,8 @@ private:
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::PoseArray>::SharedPtr cand_pub_;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::String>::SharedPtr state_pub_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
+  int seed_offset_{0};
   std::vector<rclcpp::Client<nav2_msgs::srv::ClearEntireCostmap>::SharedPtr> clear_clients_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;
