@@ -254,7 +254,7 @@ BUTTON_KEYS = ('CallService:explore', 'CallService:mapping', 'CallService:locali
                'CallService:auto_stop')
 AUTONOMY_KEYS = ('Indicator:state', 'Indicator:mode', 'CallService:explore', 'CallService:mapping',
                  'CallService:localization', 'CallService:auto_stop', 'DiagnosticSummary:lifecycle',
-                 'DiagnosticSummary:launch', 'RosOut:autonomy')
+                 'DiagnosticSummary:plugins', 'RosOut:autonomy')
 
 
 def autonomy_panels(ids):
@@ -280,10 +280,10 @@ def autonomy_panels(ids):
             'minLevel': 0, 'pinnedIds': [], 'hardwareIdFilter': 'nav_lifecycle',
             'topicToRender': '/diagnostics', 'sortByLevel': False,
             'foxglovePanelTitle': 'Node lifecycle states'},
-        ids['DiagnosticSummary:launch']: {
-            'minLevel': 0, 'pinnedIds': [], 'hardwareIdFilter': 'nav_launch',
-            'topicToRender': '/diagnostics', 'sortByLevel': True,
-            'foxglovePanelTitle': 'Autonomy launch diagnostics'},
+        ids['DiagnosticSummary:plugins']: {
+            'minLevel': 0, 'pinnedIds': [], 'hardwareIdFilter': 'nav_plugins',
+            'topicToRender': '/diagnostics', 'sortByLevel': False,
+            'foxglovePanelTitle': 'Nav2 plugins loaded (planner / smoother / controller / localization ...)'},
         ids['RosOut:autonomy']: {'topicToRender': '/autonomy_manager/log', 'searchTerms': [], 'minLogLevel': 1,
                                  'nameFilter': {}, 'foxglovePanelTitle': 'Autonomy log'},
     }
@@ -296,7 +296,7 @@ def autonomy_panels(ids):
 def autonomy():
     """Navigation dashboard: map + costmaps + plans (click to set a goal), manual drive / e-stop, speed
     plots, and everything about autonomy.launch.py: mode buttons, state, per-node lifecycle,
-    launch diagnostics and its live log."""
+    the Nav2 plugins loaded in every part of the stack and the live log."""
     ids = {k: pid(*k.split(':')) for k in (
         ('3D:map', 'Teleop:drive', 'Plot:speed', 'Plot:yaw') + AUTONOMY_KEYS)}
     nav3d = panel_3d()
@@ -327,7 +327,7 @@ def autonomy():
     control = split('column', state, split('column', modes, ids['CallService:auto_stop'], 58), 15)
     right = split('column', control,
                   split('column', ids['DiagnosticSummary:lifecycle'],
-                        split('column', ids['DiagnosticSummary:launch'], ids['RosOut:autonomy'], 40), 34), 22)
+                        split('column', ids['DiagnosticSummary:plugins'], ids['RosOut:autonomy'], 40), 34), 22)
     bottom = split('row', ids['Teleop:drive'],
                    split('row', ids['Plot:speed'], ids['Plot:yaw'], 50), 18)
     left = split('column', ids['3D:map'], bottom, 68)

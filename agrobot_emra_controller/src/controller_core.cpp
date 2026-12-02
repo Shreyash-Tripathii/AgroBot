@@ -36,44 +36,137 @@ void ControllerCore::setParams(const CoreParams & p)
 void ControllerCore::setPlan(const std::vector<Vec2> & plan)
 {
   plan_ = plan;
-  grid_.setPlan(plan_);
+  samples_.clear();
+  tangent_.clear();
+  if (plan_.empty()) {return;}
+  double len = 0.0;
+  for (size_t i = 1; i < plan_.size(); ++i) {len += std::hypot(plan_[i].x - plan_[i - 1].x, plan_[i].y - plan_[i - 1].y);}
+  const int n = std::max(1, static_cast<int>(std::ceil(len / 0.05)));
+  ds_ = std::max(1e-3, len / n);
+  samples_.reserve(n + 1);
+  samples_.push_back(plan_[0]);
+  double done = 0.0;                                   // arc length at the start of segment i
+  size_t i = 0;
+  for (int k = 1; k <= n && plan_.size() > 1; ++k) {
+    const double s = k * len / n;
+    double seg = std::hypot(plan_[i + 1].x - plan_[i].x, plan_[i + 1].y - plan_[i].y);
+    while (done + seg < s && i + 2 < plan_.size()) {
+      done += seg;
+      ++i;
+      seg = std::hypot(plan_[i + 1].x - plan_[i].x, plan_[i + 1].y - plan_[i].y);
+    }
+    const double u = seg > 1e-9 ? std::clamp((s - done) / seg, 0.0, 1.0) : 1.0;
+    samples_.push_back({plan_[i].x + u * (plan_[i + 1].x - plan_[i].x), plan_[i].y + u * (plan_[i + 1].y - plan_[i].y)});
+  }
+  // heading over +-2 samples: removes the staircase of grid-planner paths
+  const int m = static_cast<int>(samples_.size());
+  tangent_.assign(m, 0.0);
+  for (int k = 0; k < m; ++k) {
+    const Vec2 & p0 = samples_[std::max(0, k - 2)], & p1 = samples_[std::min(m - 1, k + 2)];
+    tangent_[k] = std::atan2(p1.y - p0.y, p1.x - p0.x);
+  }
+}
+
+int ControllerCore::nearestSample(double x, double y) const
+{
+  int best = 0;
+  double bd = 1e18;
+  for (int k = 0; k < static_cast<int>(samples_.size()); ++k) {
+    const double d = (samples_[k].x - x) * (samples_[k].x - x) + (samples_[k].y - y) * (samples_[k].y - y);
+    if (d < bd) {bd = d; best = k;}
+  }
+  return best;
+}
+
+ControllerCore::Projection ControllerCore::project(double x, double y, int hint) const
+{
+  Projection pr;
+  const int m = static_cast<int>(samples_.size());
+  if (m == 0) {return pr;}
+  auto d2 = [&](int k) {return (samples_[k].x - x) * (samples_[k].x - x) + (samples_[k].y - y) * (samples_[k].y - y);};
+  int j = std::clamp(hint, 0, m - 1);
+  double bd = d2(j);
+  // walk to the local minimum (a window of 3 samples = 15 cm bridges small bumps); the plan cannot be skipped
+  // across to a later part that only happens to pass nearby
+  for (bool moved = true; moved; ) {
+    moved = false;
+    const int c = j;
+    for (int k = std::max(0, c - 3); k <= std::min(m - 1, c + 3); ++k) {
+      const double d = d2(k);
+      if (d < bd - 1e-12) {bd = d; j = k; moved = true;}
+    }
+  }
+  const double th = tangent_[j];
+  const double rx = x - samples_[j].x, ry = y - samples_[j].y;
+  double along = rx * std::cos(th) + ry * std::sin(th);
+  along = std::clamp(along, j == 0 ? 0.0 : -ds_, j == m - 1 ? 0.0 : ds_);
+  pr.idx = j;
+  pr.s = j * ds_ + along;
+  pr.dist = std::sqrt(std::max(0.0, bd - along * along));
+  pr.tangent = th;
+  return pr;
 }
 
 ControllerCore::Target ControllerCore::findTarget(const Pose2 & r) const
 {
   Target t;
-  if (plan_.empty()) {t.p = {r.x, r.y}; t.tangent = r.th; return t;}
-  // closest plan segment
-  size_t bi = 0;
-  double bd = 1e18, bt = 0.0;
-  for (size_t i = 0; i + 1 < plan_.size(); ++i) {
-    const double dx = plan_[i + 1].x - plan_[i].x, dy = plan_[i + 1].y - plan_[i].y;
-    const double l2 = dx * dx + dy * dy;
-    double u = l2 > 1e-12 ? ((r.x - plan_[i].x) * dx + (r.y - plan_[i].y) * dy) / l2 : 0.0;
-    u = std::clamp(u, 0.0, 1.0);
-    const double d = std::hypot(plan_[i].x + u * dx - r.x, plan_[i].y + u * dy - r.y);
-    if (d < bd) {bd = d; bi = i; bt = u;}
-  }
-  if (plan_.size() < 2) {t.p = plan_[0]; t.tangent = r.th; t.goal_dist = remaining_ >= 0.0 ? remaining_ : std::hypot(plan_[0].x - r.x, plan_[0].y - r.y); return t;}
-  // walk `lookahead` metres along the plan from the closest point
-  double remain = p_.lookahead;
-  Vec2 cur{plan_[bi].x + bt * (plan_[bi + 1].x - plan_[bi].x), plan_[bi].y + bt * (plan_[bi + 1].y - plan_[bi].y)};
-  size_t i = bi;
-  for (;;) {
-    const Vec2 & nx = plan_[i + 1];
-    const double seg = std::hypot(nx.x - cur.x, nx.y - cur.y);
-    if (seg >= remain || i + 2 >= plan_.size()) {
-      const double u = seg > 1e-9 ? std::min(1.0, remain / seg) : 1.0;
-      t.p = {cur.x + u * (nx.x - cur.x), cur.y + u * (nx.y - cur.y)};
-      t.tangent = std::atan2(nx.y - plan_[i].y, nx.x - plan_[i].x);
-      break;
-    }
-    remain -= seg;
-    cur = nx;
-    ++i;
-  }
-  t.goal_dist = remaining_ >= 0.0 ? remaining_ : std::hypot(plan_.back().x - r.x, plan_.back().y - r.y);
+  if (samples_.empty()) {t.p = {r.x, r.y}; t.tangent = r.th; return t;}
+  const int m = static_cast<int>(samples_.size());
+  t.idx = nearestSample(r.x, r.y);
+  const int k = std::min(m - 1, t.idx + static_cast<int>(std::lround(p_.lookahead / ds_)));
+  t.p = samples_[k];
+  t.tangent = m > 1 ? tangent_[k] : r.th;
+  t.s = k * ds_;
+  t.goal_dist = remaining_ >= 0.0 ? remaining_ : std::hypot(samples_.back().x - r.x, samples_.back().y - r.y);
   return t;
+}
+
+double ControllerCore::curvatureCap(int idx, double wmax) const
+{
+  const int m = static_cast<int>(tangent_.size());
+  const int span = std::max(2, static_cast<int>(std::lround(0.3 / ds_)));            // curvature over 30 cm
+  const int last = std::min(m - 1, idx + static_cast<int>(std::lround(p_.curvature_window_m / ds_)));
+  double kmax = 0.0;
+  for (int k = idx; k + span <= last; ++k) {
+    kmax = std::max(kmax, std::abs(wrap(tangent_[k + span] - tangent_[k])) / (span * ds_));
+  }
+  if (kmax < 1e-6) {return 1e9;}
+  return std::max(p_.curvature_min_v, p_.curvature_w_frac * wmax / kmax);
+}
+
+void ControllerCore::followSeed(
+  const Pose2 & robot, double v0, double w0, int idx, double vcap, double wmax, double * knots) const
+{
+  const int K = p_.num_knots;
+  const double dtk = p_.horizon_s / K;
+  constexpr int kSub = 4;
+  const double dt = dtk / kSub;
+  Pose2 p = robot;
+  double v = v0, w = w0;
+  const int look = std::max(1, static_cast<int>(std::lround(0.35 / ds_)));
+  int j = idx;
+  for (int k = 0; k < K; ++k) {
+    for (int i = 0; i < kSub; ++i) {
+      j = project(p.x, p.y, j).idx;
+      const Vec2 & q = samples_[std::min(static_cast<int>(samples_.size()) - 1, j + look)];
+      const double alpha = wrap(std::atan2(q.y - p.y, q.x - p.x) - p.th);
+      const double ld = std::max(0.15, std::hypot(q.x - p.x, q.y - p.y));
+      double tv = 0.0, tw = (alpha > 0 ? 1 : -1) * wmax;
+      if (std::abs(alpha) <= 1.2) {
+        tv = vcap * std::max(0.35, std::cos(alpha));
+        tw = 2.0 * std::sin(alpha) / ld * tv;
+        if (std::abs(tw) > wmax) {tv *= wmax / std::abs(tw); tw = std::copysign(wmax, tw);}
+      }
+      v += std::clamp(tv - v, -p_.dec_v * dt, p_.acc_v * dt);
+      w += std::clamp(tw - w, -p_.acc_w * dt, p_.acc_w * dt);
+      const double th_mid = p.th + 0.5 * w * dt;
+      p.x += v * std::cos(th_mid) * dt;
+      p.y += v * std::sin(th_mid) * dt;
+      p.th = wrap(p.th + w * dt);
+    }
+    knots[k] = v;
+    knots[K + k] = w;
+  }
 }
 
 // profile value at time t, linear through (0, v0) and the knots at (k+1) * H / K
@@ -111,7 +204,9 @@ Evaluation ControllerCore::evaluate(
   profile(kn, v0, w0, vs, ws);
 
   Pose2 p = robot;
-  double viol = 0.0, path_c = 0.0, obst_c = 0.0;
+  Projection pr = project(robot.x, robot.y, tg.idx);
+  const double huber = std::max(1e-3, p_.path_huber_m);
+  double viol = 0.0, path_c = 0.0, head_c = 0.0, obst_c = 0.0;
   const double dt = p_.rollout_dt;
   const double rr = cr_ + p_.margin;
   // Penetration that already exists at the start pose is tolerated (pen_allow_) but must not grow; in escape mode
@@ -131,14 +226,18 @@ Evaluation ControllerCore::evaluate(
       pen_sum += pen;
       if (i == N - 1) {pen_end += pen;}
     }
-    const double dp = grid_.pathDist(p.x, p.y);
-    const double dpc = dp < 0 ? 1.5 : std::min(dp, 1.5);
-    path_c += dpc * dpc;
+    if (!samples_.empty()) {
+      pr = project(p.x, p.y, pr.idx);
+      const double d = std::min(pr.dist, 1.5);
+      path_c += d < huber ? 0.5 * d * d / huber : d - 0.5 * huber;
+      head_c += 1.0 - std::cos(p.th - pr.tangent);
+    }
     obst_c += grid_.cost01(p.x, p.y);
     if (out) {out->traj[i + 1] = p;}
   }
-  const double ev = std::hypot(p.x - tg.p.x, p.y - tg.p.y);
-  const double eh = wrap(p.th - tg.tangent);
+  // what is left of the plan up to the target point, measured along the plan
+  const double ev = samples_.empty() ? 0.0 : std::max(0.0, tg.s - pr.s);
+  const double eh = samples_.empty() ? 0.0 : wrap(p.th - pr.tangent);
   double smooth = 0.0;
   for (int k = 0; k < K; ++k) {
     const double pv = k == 0 ? v0 : kn[k - 1], pw = k == 0 ? w0 : kn[K + k - 1];
@@ -151,7 +250,7 @@ Evaluation ControllerCore::evaluate(
   if (escape_) {for (int k = 0; k < K; ++k) {rev += std::max(0.0, -kn[k]) / std::max(0.05, p_.escape_speed);}}
   Evaluation e;
   e.violation = viol + (escape_ ? pen_end : 0.0);
-  e.cost = (escape_ ? p_.escape_pen_weight * pen_sum * dt : 0.0) + p_.escape_reverse_penalty * rev / K + p_.w_path * (path_c / N) + p_.w_progress * ev + p_.w_heading * eh * eh +
+  e.cost = (escape_ ? p_.escape_pen_weight * pen_sum * dt : 0.0) + p_.escape_reverse_penalty * rev / K + p_.w_path * (path_c / N) + p_.w_path_heading * (head_c / N) + p_.w_progress * ev + p_.w_heading * eh * eh +
     p_.w_obstacle * (obst_c / N) + p_.w_smooth * smooth / K + p_.w_change * (dcv * dcv + dcw * dcw);
   return e;
 }
@@ -182,6 +281,7 @@ CoreOutput ControllerCore::compute(const Pose2 & robot, double v0, double w0, do
   const double wmax = escape_ ? std::min(p_.max_w, p_.escape_max_w) : p_.max_w;
   double vcap = speed_limit_ > 0 ? std::min(p_.max_v, speed_limit_) : p_.max_v;
   if (escape_) {vcap = std::min(vcap, p_.escape_speed);}
+  if (p_.curvature_slowdown && !escape_ && !samples_.empty()) {vcap = std::min(vcap, curvatureCap(tg.idx, wmax));}
   vcap = std::max(0.04, vcap * std::clamp(tg.goal_dist / std::max(0.05, p_.goal_slowdown), 0.0, 1.0));
   vcap = std::min(vcap, p_.max_v);
   double lo[kMaxDim], hi[kMaxDim], vlo[kMaxKnots], vhi[kMaxKnots], wlo[kMaxKnots], whi[kMaxKnots];
@@ -196,7 +296,7 @@ CoreOutput ControllerCore::compute(const Pose2 & robot, double v0, double w0, do
   // ---- seed profiles (absolute knot values) ----
   const double alpha = wrap(std::atan2(tg.p.y - robot.y, tg.p.x - robot.x) - robot.th);
   const double ld = std::max(0.3, std::hypot(tg.p.x - robot.x, tg.p.y - robot.y));
-  std::array<double, 2 * kMaxKnots> pp{}, hold{}, stop{}, rot{}, base{};
+  std::array<double, 2 * kMaxKnots> pp{}, hold{}, stop{}, rot{}, follow{}, base{};
   {
     double v, w;
     if (std::abs(alpha) > 1.2) {v = 0.0; w = (alpha > 0 ? 1 : -1) * wmax * std::min(1.0, std::abs(alpha));}
@@ -211,6 +311,15 @@ CoreOutput ControllerCore::compute(const Pose2 & robot, double v0, double w0, do
       const double wr = (alpha > 0 ? 1 : -1) * wmax * 0.6 * (k < 2 ? 1.0 : 0.0);
       rot[k] = std::clamp(0.0, vlo[k], vhi[k]); rot[K + k] = std::clamp(wr, wlo[k], whi[k]);
     }
+  }
+  if (samples_.size() > 1) {
+    followSeed(robot, v0, w0, tg.idx, vcap, wmax, follow.data());
+    for (int k = 0; k < K; ++k) {
+      follow[k] = std::clamp(follow[k], vlo[k], vhi[k]);
+      follow[K + k] = std::clamp(follow[K + k], wlo[k], whi[k]);
+    }
+  } else {
+    follow = pp;
   }
   const double age = now_s - prev_time_;
   const bool warm = prev_valid_ && age >= 0.0 && age < p_.warm_start_max_age_s;
@@ -228,7 +337,7 @@ CoreOutput ControllerCore::compute(const Pose2 & robot, double v0, double w0, do
       base[K + k] = std::clamp(at(prev_w_), wlo[k], whi[k]);
     }
   } else {
-    base = pp;
+    base = follow;
   }
   for (int k = 0; k < K; ++k) {
     lo[k] = vlo[k] - base[k]; hi[k] = vhi[k] - base[k];
@@ -237,7 +346,7 @@ CoreOutput ControllerCore::compute(const Pose2 & robot, double v0, double w0, do
   Seeds seeds;
   Vec zero{};
   seeds.add(zero);                                                    // the base itself (warm start)
-  for (const auto * abs : {&pp, &hold, &stop, &rot}) {
+  for (const auto * abs : {&follow, &pp, &hold, &stop, &rot}) {
     Vec s{};
     for (int j = 0; j < dim; ++j) {s[j] = std::clamp((*abs)[j] - base[j], lo[j], hi[j]);}
     seeds.add(s);

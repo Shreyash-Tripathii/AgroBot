@@ -29,7 +29,8 @@ Skid-steer agricultural robot, **ROS 2 Jazzy**, split over two Raspberry Pis. Th
 | `agrobot_controllers` | custom ros2_control controllers (base controller, fuzzy gain scheduler, yaw heading controller) |
 | `agrobot_description` | URDF/xacro (`agrobot.urdf.xacro`, arm, gazebo, ros2_control), meshes, rviz |
 | `agrobot_moveit_config` | MoveIt 2 config for the arm (`moveit.launch.py` starts `move_group`) |
-| `agrobot_navigation` | `autonomy.launch.py` (SLAM / localization + Nav2), `frontier_explorer.py`, `global_localizer.py`, `map_autosaver.py`, `config/` (Nav2, SLAM, `emra_controller.yaml`, `sim_speed_overrides.yaml`), `maps/` |
+| `agrobot_navigation` | `autonomy.launch.py` (SLAM / localization + Nav2), `frontier_explorer.py`, `global_localizer.py`, `map_autosaver.py`, `config/` (`nav2_params.yaml` = default DWB + AMCL stack, `nav2_params_emra.yaml` = EMRA stack: Nav2 + EMRA controller + smoother + localizer in one file, SLAM, `sim_speed_overrides.yaml`), `maps/` |
+| `agrobot_emra_localization` | EMRA localizer that replaces AMCL + the localization spin (global pose from one scan, scan-matching tracking with an odometry prior); used by `autonomy_emra.launch.py` |
 | `agrobot_emra_controller` | optional Nav2 *local controller* plugin (Enhanced Mud Ring Algorithm trajectory optimiser, 20 Hz); enabled with `controller:=emra`; includes the task scripts `scripts/tasks/t0..t5` (sim / HIL / real trials) |
 | `agrobot_telemetry` | Foxglove: `foxglove.launch.py`, `telemetry_monitor.py`, `arm_commander.py`, `autonomy_manager.py`, layout generator, RViz config |
 | `agrobot_gazebo` | Gazebo Harmonic sim of the same ros2_control stack (`sim.launch.py`, worlds, `generate_field_world.py`) |
@@ -88,16 +89,21 @@ cd ~/ros2_ws/src/AgroBot/agrobot_bringup/service
 |---|---|
 | `mode:=mapping` | SLAM Toolbox + `map_autosaver` (saves a PGM/YAML pair periodically and on shutdown) |
 | `explore:=true` | SLAM + Nav2 + `frontier_explorer`; saves the map and exits when finished |
-| `mode:=localization` (default) | `map_server` + AMCL + `global_localizer` (spins to localize) + Nav2 |
+| `mode:=localization` (default) | `autonomy.launch.py`: `map_server` + AMCL + `global_localizer` (spins to localize) + Nav2. `autonomy_emra.launch.py` (same modes / args): `map_server` + EMRA localizer, no AMCL, spin only at startup if the first scan is ambiguous |
 | `map_name:=X` | name to save (mapping) / load (localization); empty = auto / latest (`maps/latest_map.txt`) |
-| `controller:=dwb\|emra` | local controller: DWB (default) or the EMRA plugin (`config/emra_controller.yaml`) |
+| `controller:=dwb\|emra` | `autonomy.launch.py`: DWB (default) or the EMRA controller (its parameters are read from `nav2_params_emra.yaml`); `autonomy_emra.launch.py` always uses EMRA |
 | `global_localize:=false` `initial_pose:=x,y,yaw` | localization mode without `global_localizer`; fixed AMCL start pose (simulation trials) |
 | `sim:=true` | sim clock, `maps/sim/`, faster limits from `config/sim_speed_overrides.yaml` |
 
-Normally you start these with the Foxglove buttons (`autonomy_manager`), not by hand. Maps are saved to
+Normally you start these with the Foxglove buttons (`autonomy_manager`), not by hand. Its parameter `stack` chooses
+the navigation stack (applied at the next button press): `default` = `autonomy.launch.py` + DWB + AMCL,
+`emra` = `autonomy_emra.launch.py` + EMRA controller + EMRA localizer:
+`ros2 param set /autonomy_manager stack emra` / `stack default`. Boot default: `TELEMETRY_ARGS="stack:=emra"`. Maps are saved to
 `agrobot_navigation/maps/` on the RPi that runs SLAM (the telemetry RPi).
 The robot footprint is the chassis polygon `[[0.1725, 0.1525], [0.1725, -0.1525], [-0.1725, -0.1525], [-0.1725, 0.1525]]`
-(chassis + 5 cm per side) + 1 cm padding in `nav2_params.yaml` and `dual_ekf_navsat.yaml`; EMRA `safe_radius: 0.24`.
+(chassis + 5 cm per side), no extra `footprint_padding`, in both costmaps of `nav2_params.yaml` and
+`nav2_params_emra.yaml`; the EMRA controller and smoother use the same boundary (smoother `safe_radius: 0.23`,
+the polygon's half-diagonal).
 
 ## Simulation (on the PC)
 

@@ -5,7 +5,8 @@ Telemetry / operator-side launch for the SECOND RPi (the one that is not wired t
   ros2 launch agrobot_bringup telemetry.launch.py
   ros2 launch agrobot_bringup telemetry.launch.py autonomy:=true                 # explore (default)
   ros2 launch agrobot_bringup telemetry.launch.py autonomy:=true mode:=localization map_name:=field1
-  controller:=dwb|emra  -> local controller for autonomy (both autonomy:=true and the Foxglove autonomy buttons)
+  stack:=default|emra   -> default: DWB + AMCL (autonomy.launch.py); emra: EMRA controller + EMRA localizer
+                           (autonomy_emra.launch.py). Used by autonomy:=true and by the Foxglove autonomy buttons.
   mode:=explore | mapping | localization  (explore = autonomy mapping + explore:=true)
 
 DDS discovery is limited to the RPis, so the laptop never joins the ROS graph: it only opens a
@@ -49,11 +50,13 @@ def _autonomy(context):
         raise RuntimeError(f"mode:='{mode}' invalid; use explore, mapping or localization")
     if LaunchConfiguration('autonomy').perform(context).strip().lower() not in ('true', '1', 'yes'):
         return []
-    return [_include('agrobot_navigation', 'autonomy.launch.py', {
+    emra = LaunchConfiguration('stack').perform(context).strip().lower() == 'emra'
+    launch_file = 'autonomy_emra.launch.py' if emra else 'autonomy.launch.py'
+    return [_include('agrobot_navigation', launch_file, {
         'mode': 'mapping' if mode == 'explore' else mode,
         'explore': 'true' if mode == 'explore' else 'false',
         'map_name': LaunchConfiguration('map_name'),
-        'controller': LaunchConfiguration('controller'),
+        'controller': 'emra' if emra else 'dwb',
     })]
 
 
@@ -67,8 +70,8 @@ def generate_launch_description():
         DeclareLaunchArgument('arm_commander', default_value='true',
                               description='Run the plan/execute services used by the Arm Planner panel'),
         DeclareLaunchArgument('monitor', default_value='true', description='Run telemetry_monitor'),
-        DeclareLaunchArgument('controller', default_value='dwb',
-                              description='dwb | emra: local controller for autonomy (also for the Foxglove buttons)'),
+        DeclareLaunchArgument('stack', default_value='default',
+                              description='default (DWB + AMCL) | emra (EMRA controller + EMRA localizer), also for the Foxglove buttons'),
         DeclareLaunchArgument('autonomy', default_value='false',
                               description='Also launch agrobot_navigation autonomy.launch.py'),
         DeclareLaunchArgument('mode', default_value='explore',
@@ -81,6 +84,6 @@ def generate_launch_description():
              condition=IfCondition(lc('lidar'))),
         _include('agrobot_telemetry', 'foxglove.launch.py', {
             'port': lc('port'), 'address': lc('address'),
-            'arm_commander': lc('arm_commander'), 'monitor': lc('monitor'), 'controller': lc('controller')}),
+            'arm_commander': lc('arm_commander'), 'monitor': lc('monitor'), 'stack': lc('stack')}),
         OpaqueFunction(function=_autonomy),
     ])

@@ -29,12 +29,12 @@ int main(int argc, char ** argv)
   if (!out.empty()) {
     sum.open(out + "/summary.csv");
     cyc.open(out + "/cycles.csv");
-    sum << "scenario,repeat,budget_ms,pop,reached,collisions,steps,sim_time_s,p50_ms,p95_ms,p99_ms,max_ms,opt_p99_ms,mean_iter,warm_frac,min_clearance_m,over_budget_pct\n";
+    sum << "scenario,repeat,budget_ms,pop,reached,collisions,steps,sim_time_s,p50_ms,p95_ms,p99_ms,max_ms,opt_p99_ms,mean_iter,warm_frac,min_clearance_m,over_budget_pct,xtrack_mean_m,xtrack_max_m\n";
     cyc << "scenario,repeat,step,total_ms,opt_ms\n";
   }
   std::printf("%-12s %3s %7s %5s %6s %7s %7s %7s %7s %6s %6s\n", "scenario", "rep", "reached", "coll", "steps",
     "p50ms", "p95ms", "p99ms", "maxms", "iter", "over%");
-  const std::vector<World> worlds = {makeOpen(), makeBox(), makeCorridor(), makeClutter(3), makeClutter(11), makeBoxStale()};
+  const std::vector<World> worlds = {makeOpen(), makeBox(), makeBend(), makeCorridor(), makeClutter(3), makeClutter(11), makeBoxStale()};
   int bad = 0;
   for (const World & w : worlds) {
     for (int rep = 0; rep < repeats; ++rep) {
@@ -47,12 +47,14 @@ int main(int argc, char ** argv)
       const double overp = s.total_ms.empty() ? 0.0 : 100.0 * over / s.total_ms.size();
       std::printf("%-12s %3d %7s %5d %6d %7.2f %7.2f %7.2f %7.2f %6.1f %6.2f\n", s.scenario.c_str(), rep,
         s.reached ? "yes" : "NO", s.collisions, s.steps, p50, p95, p99, mx, s.mean_iterations, overp);
+      const double xmean = s.steps ? s.sum_xtrack / s.steps : 0.0;
+      std::printf("%-12s     xtrack %.3f / %.3f   time %.1f s\n", "", xmean, s.max_xtrack, s.sim_time_s);
       if (s.collisions || (!s.reached && s.scenario != "box_on_path")) {++bad;}
       if (sum.is_open()) {
         sum << s.scenario << ',' << rep << ',' << budget << ',' << pop << ',' << s.reached << ',' << s.collisions << ','
             << s.steps << ',' << s.sim_time_s << ',' << p50 << ',' << p95 << ',' << p99 << ',' << mx << ','
             << percentile(s.opt_ms, 0.99) << ',' << s.mean_iterations << ',' << s.warm_fraction << ','
-            << s.min_clearance << ',' << overp << '\n';
+            << s.min_clearance << ',' << overp << ',' << xmean << ',' << s.max_xtrack << '\n';
         for (size_t k = 0; k < s.total_ms.size(); ++k) {
           cyc << s.scenario << ',' << rep << ',' << k << ',' << s.total_ms[k] << ',' << s.opt_ms[k] << '\n';
         }

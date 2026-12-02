@@ -35,10 +35,16 @@ Studio use the *Layouts* menu (top right) → *Import from file…* and pick one
 **Mapping**, **Localization**, and **Shut down autonomy** (Ctrl-C, so mapping still saves its
 map; a button for another mode first shuts the running one down). Panels: state + mode indicators, the
 lifecycle state of every lifecycle node it started (`active` green, `inactive` / `unconfigured` yellow,
-missing red), diagnostics of the whole launch (one entry per node, plus the launch itself) and its live
+missing red), the **Nav2 plugins loaded** in each part of the stack (global planner, path smoother, local controller,
+goal / progress checkers, behaviors, costmap layers, behaviour-tree file, localization source; diagnostics
+`hardware_id nav_plugins`) and its live
 log. Services: `/autonomy_manager/{start_explore,start_mapping,start_localization,stop}`;
-parameters `map_name`, `extra_args` (extra `autonomy.launch.py` arguments, e.g. `controller:=emra`), `sim`.
-Switch the local controller without restarting the service: `ros2 param set /autonomy_manager extra_args "controller:=emra"` (or `controller:=dwb`); it applies the next time a mode button is pressed. The launch default is set with `telemetry.launch.py controller:=emra` / `TELEMETRY_ARGS` in `/etc/default/agrobot`.
+parameters `map_name`, `stack`, `extra_args` (extra launch arguments, normally empty), `sim`.
+`stack` picks the whole navigation stack: `default` = `autonomy.launch.py` with DWB + AMCL, `emra` =
+`autonomy_emra.launch.py` with the EMRA controller + EMRA localizer. Switch without restarting the service:
+`ros2 param set /autonomy_manager stack emra` (or `stack default`); it applies the next time a mode button is
+pressed (press Shut down first if a mode is running). Boot default: `TELEMETRY_ARGS="stack:=emra"` in
+`/etc/default/agrobot`.
 
 ### LiDAR control (Engineering layout, bottom right)
 

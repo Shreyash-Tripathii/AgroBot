@@ -46,8 +46,12 @@ pluginlib_export_plugin_description_file(nav2_core emra_controller_plugin.xml)
 add_executable(emra_ctrl_bench bench/emra_ctrl_bench.cpp)
 target_link_libraries(emra_ctrl_bench emra_ctrl_core)
 
-install(TARGETS emra_ctrl_core ${PROJECT_NAME}_plugin
-  EXPORT export_${PROJECT_NAME}
+# emra_ctrl_core is exported as agrobot_emra_controller::emra_ctrl_core (EMRA optimiser + distance transforms),
+# reused by agrobot_emra_localization.
+install(TARGETS emra_ctrl_core
+  EXPORT export_emra_ctrl_core
+  ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
+install(TARGETS ${PROJECT_NAME}_plugin
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
 install(TARGETS emra_ctrl_bench DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
@@ -60,7 +64,8 @@ if(BUILD_TESTING)
   target_compile_definitions(test_emra_controller PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
 endif()
 
+ament_export_targets(export_emra_ctrl_core HAS_LIBRARY_TARGET)
 ament_export_include_directories(include/${PROJECT_NAME})
-ament_export_libraries(${PROJECT_NAME}_plugin emra_ctrl_core)
+ament_export_libraries(${PROJECT_NAME}_plugin)
 ament_export_dependencies(rclcpp rclcpp_lifecycle nav2_core nav2_costmap_2d nav2_util pluginlib)
 ament_package()

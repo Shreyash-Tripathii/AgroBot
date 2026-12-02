@@ -9,6 +9,7 @@ install(DIRECTORY
   config
   maps
   launch
+  behavior_trees
   DESTINATION share/${PROJECT_NAME}
 )
 

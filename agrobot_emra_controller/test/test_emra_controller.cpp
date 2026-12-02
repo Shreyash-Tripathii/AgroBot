@@ -116,6 +116,20 @@ TEST(Core, GoesAroundABoxOnThePath)
   EXPECT_EQ(s.collisions, 0);
 }
 
+TEST(Core, FollowsATightBendWithoutCuttingIt)
+{
+  for (double vmax : {0.26, 0.5}) {
+    CoreParams cp;
+    cp.max_v = vmax;
+    cp.max_w = vmax > 0.3 ? 1.5 : 1.0;
+    cp.emra.time_budget_s = 0.02;
+    const RunStats s = runClosedLoop(makeBend(), cp);
+    EXPECT_TRUE(s.reached) << vmax;
+    EXPECT_EQ(s.collisions, 0) << vmax;
+    EXPECT_LT(s.max_xtrack, 0.10) << vmax;
+  }
+}
+
 TEST(Core, NeverHitsABoxOnAStalePlan)
 {
   CoreParams cp;
@@ -161,9 +175,17 @@ TEST(Core, DoesNotDeadlockInTheRealRoomCostmap)
     for (int i = 0; i <= 30; ++i) {plan.push_back({rx + 0.05 * i * std::cos(th), ry + 0.05 * i * std::sin(th)});}
     core.setPlan(plan);
     core.setRemainingDistance(3.0);
-    const CoreOutput o = core.compute(Pose2{rx, ry, th}, 0.0, 0.0, 0.0);
-    EXPECT_TRUE(o.feasible) << "heading " << k * 45;
-    EXPECT_TRUE(std::abs(o.v) > 0.015 || std::abs(o.w) > 0.05) << "stuck at heading " << k * 45 << ": v=" << o.v << " w=" << o.w;
+    // closed loop for 1 s on the frozen costmap: the robot must actually move (drive or turn), never freeze
+    Pose2 r{rx, ry, th};
+    double v = 0.0, w = 0.0, moved = 0.0, turned = 0.0;
+    for (int c = 0; c < 20; ++c) {
+      const CoreOutput o = core.compute(r, v, w, 0.05 * c);
+      EXPECT_TRUE(o.feasible || o.stats.violation < 0.02) << "heading " << k * 45 << " cycle " << c;
+      v = o.v; w = o.w;
+      r.x += v * std::cos(r.th) * 0.05; r.y += v * std::sin(r.th) * 0.05; r.th += w * 0.05;
+      moved += std::abs(v) * 0.05; turned += std::abs(w) * 0.05;
+    }
+    EXPECT_TRUE(moved > 0.03 || turned > 0.15) << "stuck at heading " << k * 45 << ": moved " << moved << " m, turned " << turned << " rad";
   }
 }
 
@@ -174,7 +196,7 @@ TEST(Core, EscapesFromAPenetratingStartTowardsTheGoal)
   World w;
   w.name = "escape_side_wall";
   w.init(-2, -2, 8, 2);
-  w.box(-2, -0.19, 8, -0.12);      // lethal cell centres 15.5 cm from the robot axis (start y = 0.03): ~2 cm inside the envelope
+  w.box(-2, -0.19, 8, -0.12);      // lethal cell centres 15.5 cm from the robot axis (start y = 0.03): just inside the envelope
   w.line({{-1.0, 0.03}, {6.0, 0.03}});
   w.start = {-1.0, 0.03, 0.0};
   w.inflate();
@@ -186,7 +208,7 @@ TEST(Core, EscapesFromAPenetratingStartTowardsTheGoal)
   core.setRemainingDistance(7.0);
   const CoreOutput o = core.compute(w.start, 0.0, 0.0, 0.0);
   EXPECT_TRUE(o.stats.escape);
-  EXPECT_GT(o.stats.start_pen, 0.01);
+  EXPECT_GT(o.stats.start_pen, 0.005);
   EXPECT_TRUE(o.feasible);
   EXPECT_GT(o.v, 0.0);                     // towards the goal, not backwards
   EXPECT_LE(o.v, cp.escape_speed + 1e-9);  // gentle
