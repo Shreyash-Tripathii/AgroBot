@@ -19,3 +19,15 @@ seconds that follows the plan best: stay close to the path and aligned with it, 
 obstacles and avoid jerky changes, with collision as a hard constraint. The previous solution shifted in time is the
 starting point. It slows down before bends, has a gentle escape mode when the robot already stands too close to an
 obstacle, and stops (letting Nav2's recoveries act) when no safe motion exists.
+
+*Moving obstacles.* From the lidar it groups neighbouring points into small objects (long groups are treated as walls),
+follows them over time and estimates their velocity. It assumes each moving object keeps that velocity and rejects any
+profile that would bring the robot closer to it, also if the robot then stood still for two more seconds. So it waits or
+goes around, and does not stop in the object's way. Without moving objects its behaviour is that of the paragraph above.
+Limits: it assumes constant velocity, sees only what the lidar sees, ignores objects slower than 0.12 m/s or longer than
+0.8 m (those remain ordinary costmap obstacles), and has not been tried on the robot or timed on the Raspberry Pi.
+
+*Arriving at the goal.* Once 0.2 m of path (80 % of the goal tolerance) is left, it stops driving and turns to the goal
+heading. A skid-steer drifts while turning on the spot, so it keeps turning as long as it stays within 0.375 m (150 % of
+the tolerance) of the goal; if the heading is done but the robot is outside the tolerance, it drives back. This uses only
+the goal checker's tolerance, nothing about a particular map.

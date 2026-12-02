@@ -69,7 +69,16 @@ emra_c:
   seeds: "base, plan-following rollout, pure pursuit, hold, stop, rotate (+ escape arc and reverse in escape mode)"
   infeasible: "zero velocity; NoValidControl after 20 consecutive cycles or after a 4 s stall"
   escape_mode: "if the start pose already penetrates: <= 0.12 m/s, <= 0.6 rad/s, must end outside the envelope"
-  goal: "inside the goal tolerance only the final heading is corrected (P control)"
+  goal: "only the final heading is corrected (P control): entered at 0.8 x goal tolerance of path left, kept while the straight distance is <= 1.0 x tolerance, or <= 1.5 x while the heading error exceeds 0.05 rad"
+  moving_obstacles:
+    perception: "lidar clusters (gap 0.12 m, >= 3 points, extent <= 0.8 m, range <= 5 m), nearest-neighbour association (gate 0.3 m), velocity by least squares over 0.8 s; used after 4 hits if 0.12 <= speed <= 2.0 m/s; radius padded 0.05 m"
+    prediction: "constant velocity over the 2 s horizon plus 2 s with the robot standing at the end pose"
+    constraint: "no footprint circle may penetrate a predicted obstacle more than at the start (Deb); soft cost weight 3.0 within 0.3 m"
+    used_in: "C1, C2 (condition EMRA_C) and F1 (EMRA_FULL); the other controllers have no prediction"
+experiment_rules:
+  replanning: "1 Hz, stopped within 0.4 m of the goal, in every navigation run of every condition"
+  controller_arenas: "C1 and C2: Env A and Env B scaled x2, time cap 150 s; all other blocks real size"
+  moving_obstacle: "C2: 0.35 m cylinder, 0.4 m/s, fixed path per arena, 6 s of line of sight, no physics collision"
 baselines:
   source: "configs/<label>/ in this package holds every parameter file actually used; builder: scripts/lib/configs.py"
   amcl: "the robot's AMCL block of nav2_params.yaml (500-5000 particles, likelihood field, 60 beams, update_min 0.1)"

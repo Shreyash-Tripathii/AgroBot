@@ -12,7 +12,24 @@ prediction, a method change; v6 = C1 moved to the x2 arenas too).
 | EMRA-L: publishes `/emra_localizer/status` (score, ratio, accepted, search time) | confidence must be logged | publish only |
 | EMRA-L core: global search + final refinement moved into `localizeGlobal()`; core library exported | the offline evaluation runs exactly the node's code | same code path |
 | new `emra_nav_experiments/TimedController` (wraps any controller, publishes cycle time) | per-cycle time for every controller alike | only used by the experiment configs |
-None of these changes the method.
+
+None of the four above changes the method. The three changes described below do:
+
+| method change | since | switch |
+|---|---|---|
+| EMRA-L kidnap detection | v2 | `track.loss.adaptive` (node default off, on in `nav2_params_emra.yaml`) |
+| EMRA-C moving-obstacle prediction | v5 | `dynamic_obstacles.enabled` (default off, on in `nav2_params_emra.yaml`) |
+| EMRA-C final alignment at the goal | v5 | none: always on |
+
+## Fairness: what is shared and what is EMRA only
+| | applies to |
+|---|---|
+| inflation 0.45 m / 4.0, 0.26 m/s, 1.0 rad/s, goal tolerance 0.25 m / 0.25 rad | every condition |
+| no replanning within 0.4 m of the goal (experiment behaviour trees) | every condition of F1, C1, C2, L3 |
+| x2 arenas, 150 s cap | every controller of C1 and C2 |
+| moving-obstacle prediction | EMRA-C only (C1, C2, and the EMRA_FULL stack of F1) |
+| final alignment with hysteresis | EMRA-C only (DWB, MPPI, RPP keep their own goal logic) |
+| adaptive kidnap detection | EMRA-L only (AMCL has no lost state) |
 
 Earlier the same day (already in main 33fad6b, describe in the paper as the method): EMRA-C cost now measures progress
 along the plan, tracks plan heading, adds a plan-following seed and slows before bends.
@@ -29,23 +46,32 @@ in C1 / C2 / F1 uses it. DWB, MPPI and RPP are unchanged Nav2 plugins without pr
 
 **Gazebo smoke with it (v5, x2 arenas, 3 runs per controller and arena; not the paper's runs):** EMRA_C 6/6 reached the
 goal without contact (closest 0.21-0.22 m to the cylinder, no timeouts, 42-62 s against 36-50 s for the others, which
-drove through); DWB, MPPI and RPP were hit in all 18. Controller cycle p95 12-16 ms, max about 21 ms (50 ms period). C1 smoke in
-the real arenas, EMRA_C 3 per arena: 6/6 reached the goal, no contact; in Env A 2 of 3 needed recoveries ("Failed to
-make progress") after reaching the goal area (the open Env A goal question below). Not benchmarked on the Raspberry Pi.
+drove through); DWB, MPPI and RPP were hit in all 18. Controller cycle p95 12-16 ms, max about 21 ms (50 ms period). A
+C1 smoke in the real-size arenas (C1 has since moved to x2), EMRA_C 3 per arena: 6/6 reached the goal, no contact; in
+Env A 2 of 3 needed recoveries after reaching the goal area (fixed afterwards, see "Goal-approach fix"). Not
+benchmarked on the Raspberry Pi.
 
 ## Goal-approach fix (v5, 2026-12-02) - found in the F1 smoke runs
-**Problem.** Env A needs a half turn on the spot at the goal. The tree replans at 1 Hz; each new plan resets the goal
-checker's "position reached" memory and the controllers' goal state, and the skid-steer drifts across the 0.25 m
-tolerance while turning. DWB (both localizers) and EMRA-C alternated between turning and re-approaching (F1 smoke: 3 of
-4 stacks in Env A needed 3-7 recoveries or timed out).
-**Changes.** (1) Experiment trees, EVERY navigation run (F1, C1, C2, L3) alike: no replanning once within 0.4 m of the
-goal (`configs.bench_bt`, Nav2 `GoalReached`). The robot's own trees are unchanged: say so in the paper. (2) EMRA-C
-(method detail, also on the robot): final alignment is entered at 0.2 m of path left, then judged by the straight
-distance to the goal and kept up to 0.375 m until the heading is done.
-**Verified (Gazebo smoke):** Env A, DWB, DWB + EMRA-L and MPPI stacks 2/2 each with the tree change, full EMRA stack
-4/4 after change (2) (all 27-32 s, no recoveries); Env B all four stacks; C2 EMRA_C once per x2 arena. C1 was not
-re-run after change (2).
-With a latched goal checker, "success" runs can end 0.25-0.35 m from the goal in ground truth after the turn.
+**Problem.** The Env A query needs a half turn on the spot at the goal. The tree replans at 1 Hz; each new plan resets
+the goal checker's "position reached" memory and the controllers' goal state, and the skid-steer drifts across the
+0.25 m tolerance while turning. Controllers alternated between turning and re-approaching (F1 smoke: DWB with AMCL, DWB
+with EMRA-L and the full EMRA stack needed 3-7 recoveries or timed out in Env A; MPPI did not).
+
+**Changes.**
+1. Experiment trees, every navigation run (F1, C1, C2, L3) alike: no replanning once within 0.4 m of the goal
+   (`configs.bench_bt`, Nav2 `GoalReached`, `goal_reached_tol: 0.4`). The robot's own trees are unchanged: say so in
+   the paper.
+2. EMRA-C only, also on the robot: final alignment is entered at 0.8 x tolerance of path left, then judged by the
+   straight distance to the goal and kept up to 1.5 x tolerance until the heading is within 0.05 rad
+   (`finalAlignment` in `controller_core.hpp`). General: it uses only the goal checker's tolerance.
+
+**Verified (Gazebo smoke, real-size arenas):** Env A: DWB (AMCL), DWB (EMRA-L) and MPPI stacks 2/2 each with change 1;
+full EMRA stack 4/4 after change 2; all 27-32 s, no recoveries. Env B: all four stacks once. C2 EMRA_C once per x2
+arena.
+**Not verified:** change 2 with 1 Hz replanning still on (the robot's trees), or on the real robot.
+
+**Reporting:** with a latched goal checker a "success" can end 0.25-0.36 m from the goal in ground truth after the turn.
+Report the goal error next to the success rate.
 
 ## METHOD CHANGE: EMRA-L kidnap detection (v2, 2026-12-02) - the paper must describe it
 **Problem.** Old rule: LOST after 15 consecutive tracking updates with score < 0.20 (or outside the gate). In the first
@@ -109,7 +135,8 @@ behaved alike. Shreyash decided (2026-12-02) to leave this as it is, since AMCL 
   construction, so compare stationary error with that in mind.
 - C1 and C2 arenas (Shreyash, 2026-12-02: the real arenas are too small for a moving obstacle; C1 moved too in v6): Env A
   and Env B with every block scaled x2 (`envs/env_A2`, `envs/env_B2`, built by `scripts/make_dyn_arenas.py`), query q1
-  scaled likewise, time cap 150 s. Same arenas, query, cap and seeds in both, so C1 and C2 differ only in the cylinder.
+  scaled likewise, time cap 150 s. Same arenas, query, cap and per-repetition seeds in both (the order of the runs
+  differs), so C1 and C2 differ only in the cylinder.
   They are NOT the real-size arenas of F1 / L (say so in the paper). Tables keep env = A / B. C1 in the x2 arenas was
   not smoke-run in Gazebo (Shreyash's call: static map).
 - C2 cylinder: diameter 0.35 m, 0.4 m/s, visible to the lidar, no physics collision (contact is computed from ground
@@ -143,17 +170,19 @@ not in `~/emra_nav_results`). NOT run: T1 on the Raspberry Pi.
   It now notices at once and relaunches (up to 3 times), before anything is measured.
 - T1 replays: transforms of the previous replay could survive into the next one (TF_OLD_DATA; call times not affected).
 - Ctrl-C / kill was recorded as a harness error and ended in a traceback; it now stops the block cleanly.
-- Runs finished before these fixes (L1 100/100 and L1b by Shreyash) are unaffected: the transforms are cleared before
-  every measured trial of L1, and L1b stores only the scan and the ground-truth pose.
+- Runs finished before these fixes (Shreyash: L1 100/100, L1b Env A 100/100, made with v2) stay valid at v6: the
+  transforms are cleared before every measured trial of L1, L1b stores only the scan and the ground-truth pose, and
+  neither EMRA-L nor the Env A / B files have changed since v2. (Seven L1 runs around the restarts were inspected.)
 
-### Open questions about the trial design (smoke runs, one repetition; nothing changed, Shreyash decides)
+### Trial-design problems found in the smoke runs (all resolved before the real F1 / C1 / C2 / L3 runs)
 - (C2, resolved by the EMRA-C method change v5) with the v4 controllers all 8 smoke runs in the x2 arenas ended in
   contact: avoiding it needs a stop 0.41 m (A2) / 0.51 m (B2) short of the meeting point while the cylinder is still
   0.63 / 0.78 m beside the path. The timing was NOT changed.
 - (C2, resolved) in the real-size arenas the cylinder came out of walls too late to avoid (Arena B: 3 of 4 controllers
   hit, first sight about 0.2 s before contact; Arena A: 4 of 4). Replaced by the x2 arenas and the fixed crossing above;
   C2 had no real runs yet.
-- (resolved, see "Goal-approach fix") the half turn at the Env A goal stalled three of the four F1 stacks.
+- The half turn at the Env A goal stalled three of the four F1 stacks: see "Goal-approach fix".
+- Tests at v6: EMRA-C 21, EMRA-S 3, EMRA-L 10, harness 36, all passing.
 
 ## Seen while testing on the stand-in (not results; watch for them)
 - EMRA-L refused to fix in the symmetric arena (ambiguous), as designed.
