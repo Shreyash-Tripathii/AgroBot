@@ -38,7 +38,7 @@ def main():
     from sensor_msgs.msg import LaserScan
     from tf2_msgs.msg import TFMessage
     from geometry_msgs.msg import PoseWithCovarianceStamped
-    rclpy.init()
+    rosio.init_rclpy()
     p = rosio.make_probe()
     rows = []
     work = os.path.join(os.path.dirname(os.path.abspath(a.out)), 'replay')
@@ -64,8 +64,9 @@ def main():
 
     for what in a.what.split(','):
         rosio.kill_leftovers(rosio.NAV_PROCS)
+        p.spin(1.0)                  # the last transforms of the previous replay arrive before they are forgotten: this
+        p.clear_tf()                 # replay may start at an earlier bag time (else a TF_OLD_DATA flood)
         p.reset_records()
-        p.clear_tf()
         lat.clear()
         d = os.path.join(work, what)
         os.makedirs(d, exist_ok=True)

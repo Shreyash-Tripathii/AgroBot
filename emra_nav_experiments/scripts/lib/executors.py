@@ -32,7 +32,7 @@ class Executor:
         rosio.ros_env(backend)
         import rclpy
         self.rclpy = rclpy
-        rclpy.init()
+        rosio.init_rclpy()
         self.probe = rosio.make_probe()
         self.logdir = logdir
         self.backend = (rosio.FakeBackend if backend == 'fake' else rosio.GzBackend)(self.probe, logdir)
@@ -74,6 +74,22 @@ class Executor:
         if gt is None or math.hypot(gt[0] - pose[0], gt[1] - pose[1]) > 0.10:
             raise RuntimeError(f'teleport failed: asked {pose[:2]}, ground truth {gt}')
 
+    def launch(self, ready, *args, **kw):
+        """Start the Nav2 stack of one run and wait with ready() until it is up. A failed start is repeated: nothing has
+        been measured yet."""
+        for attempt in range(1, rosio.STACK_TRIES + 1):
+            self.probe.reset_records()
+            self.probe.clear_tf()
+            self.stack = rosio.Stack(self.probe, *args, **kw)
+            try:
+                return ready()
+            except (RuntimeError, TimeoutError) as e:
+                self.stop_stack()
+                if attempt == rosio.STACK_TRIES:
+                    raise
+                print(f'  Nav2 start {attempt}/{rosio.STACK_TRIES} failed, starting it again: {e}', flush=True)
+                self.probe.spin(2.0)
+
     def noise_setup(self, world):
         if world == 'A_noise3':
             self.probe.noise = math.sqrt(9.0 - 1.0) * geom.SIM_LIDAR_STDDEV      # total standard deviation x3
@@ -104,18 +120,20 @@ class GlobalLoc(Executor):
         p = self.probe
         params, _ = configs.build(localizer=method, seed=t['seed'], scan_topic=scan_topic)
         cfg = configs.write(params, os.path.join(rundir, 'nav2.yaml'))
-        p.reset_records()
-        p.clear_tf()
-        self.stack = rosio.Stack(p, rundir, cfg, geom.map_yaml_of(self.world), loc='emra' if method == 'EMRA_L' else 'amcl')
-        if method == 'EMRA_L':
+
+        def ready():
+            if method == 'AMCL':
+                return self.stack.wait_active(['map_server', 'amcl'])
             w0 = time.time()
             while not p.states:                       # the first state message is published at activation: t = 0
-                if time.time() - w0 > 40 or not self.stack.proc.alive():
+                self.stack.check()
+                if time.time() - w0 > 40:
                     raise TimeoutError('emra_localizer did not start (see nav.log)')
                 p.spin(0.02)
+        self.launch(ready, rundir, cfg, geom.map_yaml_of(self.world), loc='emra' if method == 'EMRA_L' else 'amcl')
+        if method == 'EMRA_L':
             t0, cap = p.states[0][0], EMRA_CAP_S
         else:
-            self.stack.wait_active(['map_server', 'amcl'])
             p.sim_sleep(0.5)
             p.reset_records()
             if p.call(p._Empty, '/reinitialize_global_localization', timeout=5.0) is None:
@@ -190,12 +208,9 @@ class Navigate(Executor):
         self.place(start)
         params, bt = configs.build(localizer=loc_name, planner=pl, smoother=sm, controller=ct, seed=t['seed'], initial_pose=known)
         cfg = configs.write(params, os.path.join(rundir, 'nav2.yaml'))
-        p.reset_records()
-        p.clear_tf()
-        self.stack = rosio.Stack(p, rundir, cfg, geom.map_yaml_of(env), loc='emra' if loc_name == 'EMRA_L' else 'amcl', nav=True,
-                                 bt=bt or '')
-        self.stack.wait_active(['map_server', 'controller_server', 'planner_server', 'smoother_server', 'bt_navigator',
-                                'velocity_smoother'], 90.0)
+        self.launch(lambda: self.stack.wait_active(['map_server', 'controller_server', 'planner_server', 'smoother_server',
+                                                    'bt_navigator', 'velocity_smoother'], 90.0),
+                    rundir, cfg, geom.map_yaml_of(env), loc='emra' if loc_name == 'EMRA_L' else 'amcl', nav=True, bt=bt or '')
         ac = p.ActionClient(p, NavigateToPose, 'navigate_to_pose')
         if not ac.wait_for_server(timeout_sec=20):
             raise TimeoutError('navigate_to_pose action server missing')

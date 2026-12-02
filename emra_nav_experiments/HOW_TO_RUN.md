@@ -3,12 +3,12 @@
 All commands from `~/ros2_ws/src/AgroBot/emra_nav_experiments`. Results go to `~/emra_nav_results/` (outside the repo).
 
 ## 0. Once
-Use branch `emra-nav-experiments` at tag `emra-nav-results-v2`.
+Use branch `emra-nav-experiments` at tag `emra-nav-results-v3`.
 ```bash
 cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-select agrobot_emra_controller agrobot_emra_smoother agrobot_emra_localization agrobot_navigation agrobot_gazebo agrobot_description agrobot_bringup emra_nav_experiments
 ```
 
-## 1. Preflight with Gazebo (about 4 min) - the Gazebo side has never been run
+## 1. Preflight with Gazebo (about 4 min)
 ```bash
 ./run.sh L1b --smoke 2
 ```
@@ -33,7 +33,7 @@ time to first correct pose for EMRA_L. Smoke results never mix with real ones.
 | L2 | `./run.sh L2` | 80 | ~20 min | 30 min |
 | L3 | `./run.sh L3` | 20 | ~25 min | 35 min |
 
-\* from the stand-in tests plus about 1 min per Gazebo launch: about **3 h 15 min** in total. Not measured in Gazebo yet;
+\* from the stand-in tests plus about 1 min per Gazebo launch: about **3 h 15 min** in total. Based on estimates and short smoke runs;
 each block prints a projected finish time after every 10 runs.
 
 All seven in one go:
