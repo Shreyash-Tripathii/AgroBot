@@ -1,8 +1,8 @@
 # EMRA-Nav experiments: changes, choices, known issues
 
-Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v5`
+Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v6`
 (v3 = v2 plus the harness fixes found in Gazebo; v4 = new arenas for C2; v5 = v4 plus EMRA-C moving-obstacle
-prediction, a method change).
+prediction, a method change; v6 = C1 moved to the x2 arenas too).
 (`emra-nav-results-v1` is the same harness with the old kidnap rule; nothing was run with it in Gazebo).
 
 ## Plugin changes (defaults keep the behaviour)
@@ -107,10 +107,11 @@ behaved alike. Shreyash decided (2026-12-02) to leave this as it is, since AMCL 
   (lib/geom.py). Env_Sym: Env A's arena as a rectangle with the L block and its 180-degree copy.
 - C1, C2: AMCL started at the true pose. F1 DEFAULT / NAV2_STRONG likewise: their standstill error starts near zero by
   construction, so compare stationary error with that in mind.
-- C2 arenas (Shreyash, 2026-12-02: the real arenas are too small for a moving obstacle): Env A and Env B with every block
-  scaled x2 (`envs/env_A2`, `envs/env_B2`, built by `scripts/make_dyn_arenas.py`), query q1 scaled likewise, time cap
-  150 s. Only C2 uses them; C1 stays in the real-size arenas, so C1 and C2 are NOT directly comparable (say so in the
-  paper). Tables keep env = A / B.
+- C1 and C2 arenas (Shreyash, 2026-12-02: the real arenas are too small for a moving obstacle; C1 moved too in v6): Env A
+  and Env B with every block scaled x2 (`envs/env_A2`, `envs/env_B2`, built by `scripts/make_dyn_arenas.py`), query q1
+  scaled likewise, time cap 150 s. Same arenas, query, cap and seeds in both, so C1 and C2 differ only in the cylinder.
+  They are NOT the real-size arenas of F1 / L (say so in the paper). Tables keep env = A / B. C1 in the x2 arenas was
+  not smoke-run in Gazebo (Shreyash's call: static map).
 - C2 cylinder: diameter 0.35 m, 0.4 m/s, visible to the lidar, no physics collision (contact is computed from ground
   truth). Its path is fixed per arena (stored in `queries.yaml`, rule in `scripts/lib/crossing.py`, chosen from geometry
   before any controller ran there): 60-120 deg to the NavFn reference path, never inside a wall, in line of sight for its
