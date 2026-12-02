@@ -123,7 +123,7 @@ def test_dry_run_of_every_block(block):
 
 
 def test_gazebo_interface_without_gazebo():
-    """World files, the set_pose command and the pose callback of the Gazebo backend, with stand-in messages."""
+    """World files and the pose callback of the Gazebo backend, with stand-in messages."""
     from lib import rosio, worlds
     pytest.importorskip('gz.transport13')
     from gz.msgs10.pose_v_pb2 import Pose_V
@@ -135,8 +135,6 @@ def test_gazebo_interface_without_gazebo():
             self.gt = g
     b = rosio.GzBackend(P(), '/tmp')
     b.world = 'emra_A'
-    cmd = b.set_pose_cmd('agrobot', 1.0, -2.0, 0.05, math.pi / 2)
-    assert '/world/emra_A/set_pose' in cmd and 'name: "agrobot"' in cmd[-1] and 'x: 1.0000, y: -2.0000' in cmd[-1]
     m = Pose_V()
     for name, x in (('obstacle', 3.0), ('agrobot', 1.5), ('chassis', 0.0)):
         p = m.pose.add()
@@ -176,6 +174,114 @@ def test_only_one_harness_and_only_own_processes_are_killed(tmp_path, monkeypatc
     finally:
         other.kill()
         mine.kill()
+
+
+def test_set_pose_is_retried_and_a_dead_helper_replaced(tmp_path):
+    from lib import rosio
+    pytest.importorskip('gz.transport13')
+
+    class P:
+        def spin(self, s):
+            pass
+    b = rosio.GzBackend(P(), '/tmp')
+    b.world = 'emra_A'
+    log = tmp_path / 'requests'
+    # stand-in helper: answers by the entity name, and counts the requests across its restarts
+    code = ('import sys, json\n'
+            f'for line in sys.stdin:\n    d = json.loads(line); f = open({str(log)!r}, "a"); f.write(line); f.close()\n'
+            f'    n = len(open({str(log)!r}).readlines())\n'
+            '    if d["name"] == "dies" and n == 1: sys.exit(0)\n'
+            '    print("fail" if d["name"] == "never" or (d["name"] == "twice" and n < 3) else "ok", flush=True)\n')
+    b.helper_cmd = lambda: ['python3', '-u', '-c', code]
+    for name, requests in (('fine', 1), ('twice', 3), ('dies', 2)):
+        b.set_pose(name, 1.0, -2.0, 0.05, 0.5)
+        sent = [json.loads(x) for x in log.read_text().splitlines()]
+        assert len(sent) == requests and sent[-1] == {'world': 'emra_A', 'name': name, 'x': 1.0, 'y': -2.0, 'z': 0.05, 'yaw': 0.5}
+        log.write_text('')
+    with pytest.raises(RuntimeError, match='failed 4 times'):
+        b.set_pose('never', 0, 0, 0, 0)
+    assert len(log.read_text().splitlines()) == rosio.SET_POSE_TRIES
+    b.stop_helper()
+    assert b.helper is None
+
+
+def test_a_new_simulator_may_start_its_clock_again(monkeypatch):
+    """After a restart the clock is back at zero; the probe must accept those transforms (else: TF_OLD_DATA flood)."""
+    from lib import rosio
+    rclpy = pytest.importorskip('rclpy')
+    from geometry_msgs.msg import TransformStamped
+    monkeypatch.setenv('ROS_DOMAIN_ID', rosio.FAKE_DOMAIN)
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+    rclpy.init()
+    try:
+        probe = rosio.make_probe()
+
+        def put_tf(sec, x):
+            t = TransformStamped()
+            t.header.frame_id, t.child_frame_id = 'odom', 'base_footprint'
+            t.header.stamp.sec = sec
+            t.transform.translation.x = x
+            probe.tfb.set_transform(t, 'test')
+
+        def x_now():
+            return probe.tfb.lookup_transform('odom', 'base_footprint', rclpy.time.Time()).transform.translation.x
+        put_tf(600, 1.0)
+        put_tf(2, 2.0)
+        assert x_now() == 1.0                                            # the problem: the new sim is ignored
+        probe.gt = probe.scan = 'old'
+        probe.new_world()
+        put_tf(2, 2.0)
+        assert x_now() == 2.0 and probe.gt is None and probe.scan is None
+        probe.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+def test_a_failed_nav2_start_is_noticed_and_repeated(tmp_path, monkeypatch):
+    from lib import rosio
+
+    class P:
+        def __getattr__(self, name):
+            return lambda *a, **k: False
+    starts = []
+
+    class FakeProc:
+        def __init__(self, cmd, log):
+            starts.append(log)
+            open(log, 'ab').write(rosio.BRINGUP_FAILED + b'\n' if len(starts) < 3 else b'all fine\n')
+
+        def alive(self):
+            return True
+
+        def stop(self, *a):
+            pass
+    monkeypatch.setattr(rosio, 'Proc', FakeProc)
+    monkeypatch.setattr(rosio, 'kill_leftovers', lambda p: None)
+    ex = executors.Executor.__new__(executors.Executor)
+    ex.probe, ex.stack = P(), None
+    ex.launch(lambda: ex.stack.check(), str(tmp_path), 'cfg.yaml')      # the log of the earlier attempts does not count
+    assert len(starts) == 3 and ex.stack is not None
+    starts.clear()
+    os.remove(tmp_path / 'nav.log')
+
+    def never():
+        raise TimeoutError('not active')
+    with pytest.raises(TimeoutError):
+        ex.launch(never, str(tmp_path), 'cfg.yaml')
+    assert len(starts) == rosio.STACK_TRIES and ex.stack is None
+
+
+def test_kill_and_ctrl_c_interrupt_a_block_cleanly(tmp_path):
+    """SIGTERM / SIGINT must arrive as KeyboardInterrupt with rclpy still alive, so that the runner stops tidily."""
+    from lib import rosio
+    code = (f'import sys, os, signal, time; sys.path.insert(0, {os.path.join(geom.PKG, "scripts")!r})\n'
+            'from lib import rosio\nimport rclpy\nrosio.init_rclpy()\n'
+            'for s in (signal.SIGINT, signal.SIGTERM):\n'
+            '    try:\n        os.kill(os.getpid(), s); time.sleep(2)\n'
+            '    except KeyboardInterrupt:\n        print("interrupted", rclpy.ok())\n')
+    r = subprocess.run(['python3', '-c', code], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, 'ROS_DOMAIN_ID': rosio.FAKE_DOMAIN})
+    assert r.stdout.split('\n')[:2] == ['interrupted True'] * 2, r.stdout + r.stderr
 
 
 def test_obstacle_crossing_geometry():

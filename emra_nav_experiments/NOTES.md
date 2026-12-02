@@ -1,6 +1,7 @@
 # EMRA-Nav experiments: changes, choices, known issues
 
-Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v2`
+Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v3`
+(v3 = v2 plus the harness fixes found in Gazebo, see below; the methods are the same).
 (`emra-nav-results-v1` is the same harness with the old kidnap rule; nothing was run with it in Gazebo).
 
 ## Plugin changes (defaults keep the behaviour)
@@ -89,11 +90,32 @@ behaved alike. Shreyash decided (2026-12-02) to leave this as it is, since AMCL 
 - Path metrics are computed on the path resampled at 0.05 m, heading over +-0.1 m, for all smoothers alike.
 - The clearance of a driven track is footprint rectangle to world boxes (ground truth).
 
-## Tested without Gazebo; what has NOT been exercised
-Every runner was run for a few trials against `scripts/lib/fake_world.py` (kinematic stand-in with ray-cast scans) with
-the real Nav2 nodes and plugins; S1, the offline blocks and T1 were smoke-tested on the PC. The generated SDF worlds pass
-`gz sdf -k`. NOT run: anything with Gazebo itself (sim launch with these worlds, gz transport poses, `set_pose`, the
-cylinder's velocity plugin). Do the preflight in HOW_TO_RUN.md first.
+## Tested without Gazebo, then in Gazebo
+Every runner was first run against `scripts/lib/fake_world.py` (kinematic stand-in). On 2026-12-02 Shreyash allowed
+Claude to run Gazebo: every block, condition and arena was smoke-run (a few trials each, results in a temporary folder,
+not in `~/emra_nav_results`). NOT run: T1 on the Raspberry Pi.
+
+### Harness faults found in Gazebo, and fixed (no method, config or trial definition changed)
+- TF_OLD_DATA floods: after a simulator restart (arena change, or after any harness error) the measuring node kept the
+  old simulator's transforms, which were "newer" than everything from the new one. Now forgotten at every simulator start.
+- `gz set_pose ... Service call timed out`: each teleport started a new `gz service` process (0.3 s, and 1 in 30-300
+  calls timed out). Teleports now go through `scripts/lib/gz_pose_helper.py` (one process per simulator, milliseconds,
+  0 failures in 1500 calls), with retries.
+- A Nav2 lifecycle manager can lose a service reply and give up on the bring-up; the harness waited 90 s and failed.
+  It now notices at once and relaunches (up to 3 times), before anything is measured.
+- T1 replays: transforms of the previous replay could survive into the next one (TF_OLD_DATA; call times not affected).
+- Ctrl-C / kill was recorded as a harness error and ended in a traceback; it now stops the block cleanly.
+- Runs finished before these fixes (L1 100/100 and L1b by Shreyash) are unaffected: the transforms are cleared before
+  every measured trial of L1, and L1b stores only the scan and the ground-truth pose.
+
+### Open questions about the trial design (smoke runs, one repetition; nothing changed, Shreyash decides)
+- C2: the cylinder passes through walls, so it can appear too late for anyone. Arena B: 78 % of its approach is inside
+  walls, first line of sight 0.4-0.7 m from the robot about 0.2 s before contact; 3 of 4 controllers collided. Arena A:
+  visible after about 1.1 s; 4 of 4 collided.
+- Arena A query q1 needs a half turn at the goal. In F1 both stacks with EMRA-L (ONLY_L with DWB, EMRA_FULL with
+  EMRA-C) reached the goal area and then alternated between turning to the goal heading and driving back to the goal
+  point until the 90 s cap (7 recoveries). The AMCL stacks and all C1 controllers (AMCL) succeeded, DWB and RPP ending
+  0.31 m from the goal in ground truth (tolerance 0.25 m, judged on the estimate).
 
 ## Seen while testing on the stand-in (not results; watch for them)
 - EMRA-L refused to fix in the symmetric arena (ambiguous), as designed.
@@ -103,6 +125,6 @@ cylinder's velocity plugin). Do the preflight in HOW_TO_RUN.md first.
 - 2026-12-02: during Shreyash's first Gazebo preflight a background stand-in test (Claude's) was running in the same ROS
   domain, and the two clocks mixed (TF_OLD_DATA floods). Since then: one harness at a time (lock file), the stand-in uses
   domain 81 and writes to `<out>_fake`, only processes of the own domain are cleaned up, and a block refuses to start a
-  simulator while another /clock or /scan publisher is present. That first preflight is invalid: repeat it.
+  simulator while another /clock or /scan publisher is present. That first preflight was invalid.
 - A stale `~/ros2_ws/install/agrobot_emra_planner` (old branch) makes pluginlib print "XML Document ... has no Root
   Element" errors in every Nav2 log. Harmless. To silence: `rm -rf ~/ros2_ws/{build,install}/agrobot_emra_planner`.

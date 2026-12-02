@@ -46,7 +46,7 @@ class S1Executor:
         rosio.ros_env()
         import rclpy
         self.rclpy = rclpy
-        rclpy.init()
+        rosio.init_rclpy()
         from rclpy.parameter import Parameter
         self.probe = rosio.make_probe()
         self.probe.set_parameters([Parameter('use_sim_time', Parameter.Type.BOOL, False)])
