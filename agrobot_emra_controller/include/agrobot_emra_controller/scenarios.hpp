@@ -20,6 +20,9 @@ struct World
   std::vector<uint8_t> cost;      // 0 free, 254 lethal, inflated values around obstacles
   std::vector<Vec2> plan;         // global plan, start -> goal (dense)
   Pose2 start;
+  // moving cylinders (not in the costmap): present from t0 to t1, constant velocity
+  struct Mover {double x0, y0, vx, vy, r, t0, t1;};
+  std::vector<Mover> movers;
 
   void init(double x0, double y0, double x1, double y1)
   {
@@ -145,6 +148,21 @@ inline World makeBend()
   return s;
 }
 
+// A cylinder (0.35 m, 0.4 m/s) crosses a straight path at `angle_deg` to it and reaches the crossing point at the moment
+// a robot driving max_v (0.26 m/s) from the start would: a collision course for a robot that does not react.
+inline World makeCrossing(double angle_deg = 90.0, double side = 1.0)
+{
+  World s; s.name = "crossing_cylinder";
+  s.init(-1, -4, 10, 4);
+  s.line({{0.0, 0.0}, {8.0, 0.0}});
+  s.start = {0.0, 0.0, 0.0};
+  const double xc = 4.0, warn = 6.0, u = 0.4, a = angle_deg * M_PI / 180.0;
+  const double t_meet = xc / 0.26 + 0.1;                  // + the short acceleration
+  const double dx = -std::cos(a) * u, dy = -side * std::sin(a) * u;   // velocity
+  s.movers.push_back({xc - dx * warn, -dy * warn, dx, dy, 0.175, t_meet - warn, t_meet + 3.0});
+  return s;
+}
+
 struct RunStats
 {
   std::string scenario;
@@ -158,7 +176,17 @@ struct RunStats
   double warm_fraction{0.0};
   double min_clearance{1e9};
   double max_xtrack{0.0}, sum_xtrack{0.0};        // distance of the robot centre to the plan (m)
+  int mover_hits{0};                              // control steps in contact with a moving cylinder
+  double min_mover_gap{1e9};                      // footprint rectangle to cylinder (m)
 };
+
+// Gap between the robot rectangle (0.345 x 0.305) and a circle; <= 0 is contact.
+inline double rectCircleGap(const Pose2 & r, double cx, double cy, double cr)
+{
+  const double dx = cx - r.x, dy = cy - r.y, c = std::cos(r.th), s = std::sin(r.th);
+  const double lx = c * dx + s * dy, ly = -s * dx + c * dy;
+  return std::hypot(std::max(std::abs(lx) - 0.1725, 0.0), std::max(std::abs(ly) - 0.1525, 0.0)) - cr;
+}
 
 inline double percentile(std::vector<double> v, double p)
 {
@@ -172,7 +200,9 @@ inline double percentile(std::vector<double> v, double p)
 
 // Closed loop at `ctrl_hz`; the robot follows the commanded velocity exactly (the controller already
 // respects acceleration limits). Stops at the goal or after `max_s` simulated seconds.
-inline RunStats runClosedLoop(const World & world, const CoreParams & cp, double ctrl_hz = 20.0, double max_s = -1.0)
+// `sense_movers`: the controller is told the moving cylinders (position, velocity, radius) as a perfect tracker would.
+inline RunStats runClosedLoop(
+  const World & world, const CoreParams & cp, double ctrl_hz = 20.0, double max_s = -1.0, bool sense_movers = false)
 {
   RunStats rs;
   rs.scenario = world.name;
@@ -224,6 +254,13 @@ inline RunStats runClosedLoop(const World & world, const CoreParams & cp, double
     rs.sum_xtrack += xt;
     core.setPlan(local);
     core.setRemainingDistance(remaining);
+    std::vector<MovingObstacle> seen;
+    for (const auto & m : world.movers) {
+      if (t >= m.t0 && t <= m.t1 && sense_movers) {
+        seen.push_back({m.x0 + m.vx * (t - m.t0), m.y0 + m.vy * (t - m.t0), m.vx, m.vy, m.r + 0.05});
+      }
+    }
+    core.setMovingObstacles(seen);
     const CoreOutput o = core.compute(r, v, w, t);
     rs.total_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     rs.opt_ms.push_back(o.stats.compute_ms);
@@ -233,6 +270,12 @@ inline RunStats runClosedLoop(const World & world, const CoreParams & cp, double
     w = o.feasible || o.stats.violation < 0.02 ? o.w : 0.0;
     const double thm = r.th + 0.5 * w * dt;
     r.x += v * std::cos(thm) * dt; r.y += v * std::sin(thm) * dt; r.th += w * dt;
+    for (const auto & m : world.movers) {
+      if (t + dt < m.t0 || t + dt > m.t1) {continue;}
+      const double g = rectCircleGap(r, m.x0 + m.vx * (t + dt - m.t0), m.y0 + m.vy * (t + dt - m.t0), m.r);
+      rs.min_mover_gap = std::min(rs.min_mover_gap, g);
+      if (g <= 0.0) {++rs.mover_hits;}
+    }
     // ground truth collision test against the lethal cells with the three-circle footprint
     const double cxs[3] = {-0.06, 0.0, 0.06};
     for (double c : cxs) {

@@ -119,6 +119,16 @@ controller_server:
       curvature_w_frac: 0.7
       curvature_min_v: 0.1
       curvature_window_m: 0.8
+      # moving obstacles: lidar clusters tracked over time (velocity by least squares); rollouts must keep clear of
+      # their constant-velocity prediction, also while standing at the end of the horizon for tail_s more
+      dynamic_obstacles:
+        enabled: true
+        scan_topic: scan
+        tail_s: 2.0
+        margin_m: 0.3
+        w_dynamic: 3.0
+        min_speed: 0.12
+        max_extent_m: 0.8
 
 local_costmap:
   local_costmap:

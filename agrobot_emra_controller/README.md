@@ -22,12 +22,18 @@ Every cycle (`src/emra_controller.cpp` -> `src/controller_core.cpp`):
    The footprint (3 circles covering the 0.345 x 0.305 m footprint polygon, the same boundary as the Nav2 footprint, no padding) must not penetrate lethal cells: that is a hard
    constraint handled with Deb's feasibility rules (a penetration that already exists at the start is tolerated so
    the robot can drive away from a wall).
+   **Moving obstacles** (`dynamic_obstacles.enabled`, default false; true in `nav2_params_emra.yaml`): a tracker
+   (`dynamic_tracker.hpp`) clusters each `/scan` in the costmap frame, skips long clusters (walls, > 0.8 m), associates
+   clusters over time and estimates their velocity by least squares over 0.8 s; objects faster than 0.12 m/s are
+   predicted at constant velocity. A second hard constraint: no footprint circle may come closer to a predicted
+   obstacle than it is now, during the rollout and for `tail_s` (2 s) while standing at the end pose, so the robot never
+   stops in a moving obstacle's way; a soft cost applies within `margin_m`. Waiting for one to pass is not a stall.
 4. `emra.hpp` runs EMRA (Eqs. 1-10 of the paper) on that cost. Seeds in the initial population: the base (warm
    start), the follow profile, pure pursuit, hold current velocity, stop, rotate towards the plan. T_max adapts after the first
    iterations so the K schedule always completes inside the time budget; it also stops after 15 iterations
    without improvement.
 5. The command is the profile value at `apply_at_s` (0.15 s). Inside the goal tolerance only the final heading is
-   corrected. If no collision-free trajectory exists the controller commands zero and throws
+   corrected (entered at 80 % of the tolerance, kept up to 1.5 x while the robot drifts in the turn). If no collision-free trajectory exists the controller commands zero and throws
    `NoValidControl` after `fail_limit` (20) consecutive cycles so the default BT recovers.
 
 **Escape mode.** If the robot already stands inside the collision envelope (a thin obstacle closer than the

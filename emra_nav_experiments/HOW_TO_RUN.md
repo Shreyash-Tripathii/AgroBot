@@ -3,7 +3,7 @@
 All commands from `~/ros2_ws/src/AgroBot/emra_nav_experiments`. Results go to `~/emra_nav_results/` (outside the repo).
 
 ## 0. Once
-Use branch `emra-nav-experiments` at tag `emra-nav-results-v4`.
+Use branch `emra-nav-experiments` at tag `emra-nav-results-v5`.
 ```bash
 cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-select agrobot_emra_controller agrobot_emra_smoother agrobot_emra_localization agrobot_navigation agrobot_gazebo agrobot_description agrobot_bringup emra_nav_experiments
 ```
@@ -23,18 +23,18 @@ numbers (the cylinder appeared and moved: x, y change), `result.json` has `obsta
 time to first correct pose for EMRA_L. Smoke results never mix with real ones.
 
 ## 2. The Gazebo blocks, in this order
-| step | command | runs | expected time* | cap-based upper bound |
-|---|---|---|---|---|
-| L1 | `./run.sh L1` | 100 | ~45 min | 58 min |
-| L1b | `./run.sh L1b` | 200 scans | ~6 min | 18 min |
-| F1 | `./run.sh F1` | 40 | ~40 min | 80 min |
-| C1 | `./run.sh C1` | 40 | ~28 min | 68 min |
-| C2 (x2 arenas) | `./run.sh C2` | 40 | ~45 min | 108 min |
-| L2 | `./run.sh L2` | 80 | ~20 min | 30 min |
-| L3 | `./run.sh L3` | 20 | ~25 min | 35 min |
+| step | command | runs | expected time* |
+|---|---|---|---|
+| L1 | `./run.sh L1` | 100 | ~40 min |
+| L1b | `./run.sh L1b` | 200 scans | ~8 min |
+| F1 | `./run.sh F1` | 40 | ~40 min |
+| C1 | `./run.sh C1` | 40 | ~30 min |
+| C2 (x2 arenas) | `./run.sh C2` | 40 | ~38 min |
+| L2 | `./run.sh L2` | 80 | ~19 min |
+| L3 | `./run.sh L3` | 20 | ~17 min |
 
-\* from the stand-in tests plus about 1 min per Gazebo launch: about **3 h 30 min** in total. Based on estimates and short smoke runs;
-each block prints a projected finish time after every 10 runs.
+\* from short Gazebo runs on the PC: about **3 h 15 min** in total; each block prints a projected finish time after every
+10 runs.
 
 All seven in one go:
 ```bash

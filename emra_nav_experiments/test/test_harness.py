@@ -44,7 +44,10 @@ def test_configs_differ_only_in_the_component_under_test():
         p, bt = configs.build_stack(name)
         for cm in ('local_costmap', 'global_costmap'):
             assert p[cm][cm]['ros__parameters']['inflation_layer']['inflation_radius'] == 0.45
-        assert (bt is not None) == (configs.STACKS[name][2] != 'NONE')
+        text = open(bt).read()                                            # same goal-approach rule for every stack
+        assert ('SmoothPath' in text) == (configs.STACKS[name][2] != 'NONE')
+        assert text.index('NoReplanNearGoal') < text.index('GoalReached') < text.index('ComputePathToPose goal')
+        assert p['bt_navigator']['ros__parameters']['goal_reached_tol'] == configs.REPLAN_STOP_M
         assert ('emra_localizer' in p) == (configs.STACKS[name][0] == 'EMRA_L')
         yaml.safe_load(yaml.safe_dump(p))
     p, _ = configs.build(localizer='EMRA_L')
