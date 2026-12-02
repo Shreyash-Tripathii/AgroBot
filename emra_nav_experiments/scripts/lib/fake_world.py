@@ -33,7 +33,7 @@ class FakeWorld(Node):
         self.odom = [0.0, 0.0, 0.0]
         self.cmd, self.cmd_t = (0.0, 0.0), -1.0
         self.v = self.w = 0.0
-        self.t, self.k = 100.0, 0
+        self.t, self.k = 1.0, 0                     # like a freshly started Gazebo
         self.obst, self.obst_v = [20.0, 20.0], [0.0, 0.0]
         self.rng = np.random.default_rng(0)
         self.clock = self.create_publisher(Clock, '/clock', 10)

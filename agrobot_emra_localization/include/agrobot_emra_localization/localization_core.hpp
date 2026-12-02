@@ -125,6 +125,39 @@ struct Attempt
 
 Attempt localizeGlobal(const LikelihoodField & f, const ScanPoints & scan, const GlobalParams & gp, const LocalParams & lp);
 
+// When is tracking lost (kidnapped robot)? Judged from the score of every tracking update.
+//   adaptive = false : weak = score < min_score or outside the gate; lost after lost_scans weak updates IN A ROW.
+//   adaptive = true  : weak = score < max(floor, ratio * reference) or outside the gate, where the reference is a slow
+//                      average of the healthy scores (it starts at the score of the fix, so it follows what this map
+//                      and lidar normally reach); lost when window_count of the last `window` updates are weak, so one
+//                      lucky score does not clear the evidence.
+struct LossParams
+{
+  double min_score{0.20};
+  int lost_scans{15};
+  bool adaptive{false};
+  double floor{0.35}, ratio{0.65}, reference_alpha{0.05};
+  int window{8}, window_count{5};          // window <= 32
+};
+
+class LossDetector
+{
+public:
+  struct Verdict {bool weak{false}; bool lost{false}; int count{0}; int needed{0}; double threshold{0.0};};
+  explicit LossDetector(const LossParams & p = LossParams{}) {configure(p);}
+  void configure(const LossParams & p);
+  void reset(double fix_score);            // after every (re-)localization
+  Verdict update(double score, bool in_gate);
+  double threshold() const;
+  double reference() const {return reference_;}
+
+private:
+  LossParams p_;
+  double reference_{0.0};
+  uint32_t history_{0};                    // bit 0 = newest update, 1 = weak
+  int in_a_row_{0};
+};
+
 // Ray-cast a synthetic 360-degree scan (tests / benchmark).
 std::vector<float> simulateScan(const LikelihoodField & f, const Pose2 & robot, const Pose2 & lidar_in_base,
   int n, double angle_min, double angle_inc, double max_range);

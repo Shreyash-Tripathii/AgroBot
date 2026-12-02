@@ -19,11 +19,14 @@ Map-based localizer that **replaces AMCL** (and the `global_localizer` spin). St
    scored 96 % as well, so it correctly refused to guess. The real room from the Pi was unique (ratio 1.57).
 3. **Tracking.** Per scan (when the robot moved >= 2 cm / 0.02 rad or every 1 s): prediction from odometry, EMRA
    search in a ±25 cm / ±10° window with an odometry prior in the cost (keeps long walls from sliding), covariance
-   from the score curvature, jump gate. 15 weak scans in a row -> LOST: it keeps the odometry pose and re-runs the
-   global search every 2 s without moving.
+   from the score curvature, jump gate. **Kidnap detection** (`track.loss.*`): a scan is weak below
+   max(0.35, 0.65 x the usual score) or outside the gate; 5 weak of the last 8 -> LOST: it keeps the odometry pose and
+   re-runs the global search every 2 s without moving, and clears both costmaps when it finds the pose again. With
+   `track.loss.adaptive: false`: the old fixed rule (score < 0.20, 15 in a row). Nav2 is not told; as with AMCL it
+   keeps driving on the pose it is given.
 4. Publishes **map->odom** (20 Hz, stamped now + 0.5 s like AMCL), **`/amcl_pose`** (same type and QoS as AMCL, so
    RViz / Foxglove / scripts keep working), `/particle_cloud` (candidates / pose), `/emra_localizer/state`; clears
-   both costmaps once at the first fix. Lifecycle node managed by `lifecycle_manager_localization`.
+   both costmaps at the first fix (and after re-localizing). Lifecycle node managed by `lifecycle_manager_localization`.
 
 Parameters: the `emra_localizer:` section of `agrobot_navigation/config/nav2_params_emra.yaml`.
 

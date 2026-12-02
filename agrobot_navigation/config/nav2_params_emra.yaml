@@ -361,5 +361,13 @@ emra_localizer:
       min_score: 0.20
       gate_xy: 0.30
       gate_th: 0.35
-      lost_scans: 15                 # ~3 s of weak matches -> LOST: global re-search without moving
+      lost_scans: 15                 # (used when loss.adaptive is false)
+      loss:                          # kidnap detection: the weak-match threshold follows the normal score level
+        adaptive: true               # weak = score < max(floor, ratio * slow average of healthy scores)
+        floor: 0.35
+        ratio: 0.65
+        reference_alpha: 0.05
+        window: 8                    # LOST when window_count of the last window updates are weak
+        window_count: 5
     clear_costmaps_on_fix: true
+    clear_costmaps_on_relocalize: true   # and again when a fix ends LOST (the marks made with the wrong pose)

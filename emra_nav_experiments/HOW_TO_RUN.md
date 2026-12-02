@@ -3,6 +3,7 @@
 All commands from `~/ros2_ws/src/AgroBot/emra_nav_experiments`. Results go to `~/emra_nav_results/` (outside the repo).
 
 ## 0. Once
+Use branch `emra-nav-experiments` at tag `emra-nav-results-v2`.
 ```bash
 cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-select agrobot_emra_controller agrobot_emra_smoother agrobot_emra_localization agrobot_navigation agrobot_gazebo agrobot_description agrobot_bringup emra_nav_experiments
 ```
@@ -75,7 +76,8 @@ results get read, SUMMARY.md gets its commentary and the zip is rebuilt.
 
 ## Before walking away
 - Preflight passed; nothing else using the GPU / CPU heavily; laptop on mains, sleep disabled.
-- No other ROS stack running in domain 79 (the experiments use a private localhost domain; the robot network is not touched).
+- No other ROS stack running in domain 79 (the experiments use a private localhost domain; the robot network is not
+  touched). Only one experiment command can run at a time on a computer (a second one refuses to start).
 - Disk: below 500 MB for everything (a rosbag only for F1 `*_r0_DEFAULT`).
 - First 10 runs of L1: no HARNESS ERROR, projected finish plausible.
 - To stop everything: Ctrl-C once and wait for the cleanup (about 15 s).

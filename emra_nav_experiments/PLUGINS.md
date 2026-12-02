@@ -6,7 +6,8 @@ over all free space, refines the 16 best distinct ones with EMRA, runs one more 
 the leading candidates and accepts the best one only if its score is high enough and clearly better than the best
 different pose; otherwise it reports the scan as ambiguous and tries again with a new scan. While driving it predicts the
 pose from odometry and corrects it with a small EMRA search around the prediction, with a penalty for straying from
-odometry. After 15 weak matches in a row it declares itself lost and searches globally again, without moving the robot.
+odometry. A match is weak when it scores clearly below what this map normally scores; when five of the last eight are
+weak it declares itself lost and searches globally again, without moving the robot.
 
 **EMRA-S (path smoother).** It takes the planner's path, places the control points of a cubic B-spline along it and lets
 EMRA move them to make the path shorter, smoother and better centred between obstacles. Collision freedom is a hard

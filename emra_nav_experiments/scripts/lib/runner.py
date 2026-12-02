@@ -81,8 +81,10 @@ class Runner:
         self.trials = select(trials, args)
         self.describe, self.make_executor = describe, make_executor
         root = args.out
-        if args.smoke or args.backend == 'fake':
-            root = args.out.rstrip('/') + smoke_out_suffix        # test runs never mix with real ones
+        if args.backend == 'fake':
+            root = args.out.rstrip('/') + '_fake'                  # stand-in runs never mix with Gazebo runs ...
+        elif args.smoke:
+            root = args.out.rstrip('/') + smoke_out_suffix         # ... and Gazebo smoke runs never with real ones
         self.dir = os.path.join(root, block)
 
     def rundir(self, t):
