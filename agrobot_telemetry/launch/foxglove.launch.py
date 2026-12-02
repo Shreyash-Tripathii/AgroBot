@@ -63,8 +63,9 @@ def generate_launch_description():
         package='agrobot_telemetry', executable='autonomy_manager.py', name='autonomy_manager',
         output='screen', parameters=[{
             'use_sim_time': sim, 'sim': sim,
-            # appended to every autonomy.launch.py the Foxglove buttons start (change live: ros2 param set /autonomy_manager extra_args "controller:=emra")
-            'extra_args': ParameterValue(['controller:=', LaunchConfiguration('controller')], value_type=str)}],
+            # default = autonomy.launch.py (DWB + AMCL), emra = autonomy_emra.launch.py (EMRA controller + localizer)
+            # change live: ros2 param set /autonomy_manager stack emra
+            'stack': LaunchConfiguration('stack')}],
         condition=IfCondition(LaunchConfiguration('autonomy_manager')),
     )
 
@@ -90,8 +91,8 @@ def generate_launch_description():
                               description='Run arm_commander (plan/execute services for the Arm Planner panel)'),
         DeclareLaunchArgument('autonomy_manager', default_value='true',
                               description='Run autonomy_manager (start / stop autonomy.launch.py from Foxglove)'),
-        DeclareLaunchArgument('controller', default_value='dwb',
-                              description='dwb | emra: local controller for the autonomy buttons (sets autonomy_manager extra_args)'),
+        DeclareLaunchArgument('stack', default_value='default',
+                              description='default (DWB + AMCL) | emra (EMRA controller + EMRA localizer) for the autonomy buttons'),
         DeclareLaunchArgument('studio', default_value='false',
                               description='Open Foxglove Studio connected to the bridge'),
         bridge, monitor, commander, autonomy, studio,

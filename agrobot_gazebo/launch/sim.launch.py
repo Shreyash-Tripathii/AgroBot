@@ -11,7 +11,7 @@ What runs (names, topics and frames match hardware.launch.py + laser.launch.py):
   gz sim + world         gz_ros2_control (GazeboSimSystem) hosts the controller manager
   controllers            joint_state_broadcaster, imu_game/imu_mag broadcasters,
                          [agrobot_base_controller <- yaw_heading_controller] chain, arm controllers
-  sensors -> ROS         /scan_raw (-> box filter -> /scan), /camera/image_raw,
+  sensors -> ROS         /scan_raw (-> box filter -> /scan), /ground_truth/poses (true model poses), /camera/image_raw,
                          /camera/camera_info, /clock; IMUs via ros2_control like the real BNO085
   localisation           robot_localization EKF (same ekf.yaml)
 
@@ -92,6 +92,16 @@ def launch_setup(context, *args, **kwargs):
     bridge = Node(package='ros_gz_bridge', executable='parameter_bridge', output='screen',
                   parameters=[{'config_file': os.path.join(pkg_gazebo, 'config', 'ros_gz_bridge.yaml')},
                               sim_time])
+    # ground truth (simulation only): poses of all dynamic models -> /ground_truth/poses (tf2_msgs/TFMessage);
+    # the robot is the transform whose child_frame_id is "agrobot". Used to evaluate localization.
+    import re
+    with open(world_path) as wf:
+        m = re.search(r'<world\s+name="([^"]+)"', wf.read())
+    wname = m.group(1) if m else os.path.splitext(os.path.basename(world_path))[0]
+    gt_bridge = Node(package='ros_gz_bridge', executable='parameter_bridge', name='ground_truth_bridge',
+                     output='log', parameters=[sim_time],
+                     arguments=[f'/world/{wname}/dynamic_pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V'],
+                     remappings=[(f'/world/{wname}/dynamic_pose/info', '/ground_truth/poses')])
     image_bridge = Node(package='ros_gz_image', executable='image_bridge', output='screen',
                         arguments=['camera/image_raw'], parameters=[sim_time])
 
@@ -123,7 +133,7 @@ def launch_setup(context, *args, **kwargs):
                gz_sim, rsp,
                # give the gz server time to come up before asking it to spawn
                TimerAction(period=4.0, actions=[spawn]),
-               bridge, scan_filter] + controller_nodes
+               bridge, gt_bridge, scan_filter] + controller_nodes
     if use_arm:
         actions.append(image_bridge)
     if use_ekf:

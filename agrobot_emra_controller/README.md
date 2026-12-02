@@ -9,19 +9,21 @@ the default behaviour trees are unchanged. Everything runs on one thread with a 
 ## How it works
 Every cycle (`src/emra_controller.cpp` -> `src/controller_core.cpp`):
 1. The global plan is transformed into the costmap frame (map -> odom) and cropped to the part near the robot.
-   The local costmap window (3 x 3 m) is copied and two distance fields are computed on it (`local_grid.cpp`):
-   distance to the nearest lethal cell and distance to the plan.
+   The local costmap window (3 x 3 m) is copied and the distance to the nearest lethal cell is computed on it
+   (`local_grid.cpp`). The plan is resampled to 5 cm with its heading at every sample.
 2. Decision vector = 6 knots of (v, w) over a 2 s horizon (12 numbers), stored as **offsets from a base profile**.
    The base is the previous solution shifted by the elapsed time (**warm start**); on the first cycle after a new
-   goal it is a pure-pursuit profile that follows the **global plan** (the planner's path is the initial seed).
+   goal it is a **follow profile**: a rollout that steers back onto the global plan and follows its bends.
    Bounds come from the speed / acceleration limits, so every candidate is dynamically feasible.
-3. A unicycle rollout (dt 0.1 s) is scored: distance to the plan, distance of the end point to a lookahead point on
-   the plan, final heading vs the plan tangent, obstacle cost, smoothness and change from the last command.
-   The footprint (3 circles covering the 0.345 x 0.305 m chassis + 1 cm padding, like the Nav2 footprint) must not penetrate lethal cells: that is a hard
+3. A unicycle rollout (dt 0.1 s) is scored: distance to the plan (linear beyond 3 cm) and heading error against it
+   at every step, progress **along** the plan towards a point `lookahead_m` ahead (a straight chord across a bend
+   earns nothing), final heading, obstacle cost, smoothness and change from the last command. The speed is capped
+   before bends (`curvature_slowdown`).
+   The footprint (3 circles covering the 0.345 x 0.305 m footprint polygon, the same boundary as the Nav2 footprint, no padding) must not penetrate lethal cells: that is a hard
    constraint handled with Deb's feasibility rules (a penetration that already exists at the start is tolerated so
    the robot can drive away from a wall).
 4. `emra.hpp` runs EMRA (Eqs. 1-10 of the paper) on that cost. Seeds in the initial population: the base (warm
-   start), pure pursuit, hold current velocity, stop, rotate towards the plan. T_max adapts after the first
+   start), the follow profile, pure pursuit, hold current velocity, stop, rotate towards the plan. T_max adapts after the first
    iterations so the K schedule always completes inside the time budget; it also stops after 15 iterations
    without improvement.
 5. The command is the profile value at `apply_at_s` (0.15 s). Inside the goal tolerance only the final heading is
@@ -50,16 +52,26 @@ Debug topics: `/emra_trajectory` (nav_msgs/Path, chosen rollout) and `/emra_stat
 ros2 launch agrobot_navigation autonomy.launch.py mode:=localization controller:=emra     # default is dwb
 ros2 launch agrobot_navigation autonomy.launch.py ... sim:=true controller:=emra          # Gazebo: 0.5 m/s limits
 ```
-Parameters: `agrobot_navigation/config/emra_controller.yaml` (time budget, population, horizon, weights, limits).
+Parameters: `controller_server.FollowPath` in `agrobot_navigation/config/nav2_params_emra.yaml` (time budget, population, horizon, weights, limits).
 `FollowPath.max_vel_x` etc. use the DWB names, so `/speed_limit` and `sim_speed_overrides.yaml` apply to both.
 
 Also changed on main for this work: chassis polygon footprint in both costmaps, `controller_frequency: 20`,
 and `controller_server.odom_topic: /odometry/filtered` (it used to default to `odom`, a topic that does not exist, so
 every controller received velocity 0).
 
+## How well it follows the plan (Gazebo, world agro_maze)
+`scripts/tracking_eval.py --out DIR` drives bend goals around the yard obstacles plus maze goals against a running
+sim + Nav2 stack and reports cross-track error, clearance, recoveries, stops and path side flips.
+EMRA stack, 7 goals, 0.5 m/s (PC, 2026-12-02):
+
+| | mean p95 cross-track | worst cross-track | min clearance | side flips | total time |
+|---|---|---|---|---|---|
+| chord-based progress (before) | 0.122 m | 0.216 m | 0.050 m | 1 | 122 s |
+| along-plan cost + EMRA inflation 0.45 m | 0.061 m | 0.115 m | 0.141 m | 0 | 125 s |
+
 ## Tests and benchmark (no ROS needed to run)
 ```bash
-colcon test --packages-select agrobot_emra_controller          # 11 gtests (optimiser, grid, closed-loop scenarios)
+colcon test --packages-select agrobot_emra_controller          # 16 tests (optimiser, grid, closed-loop scenarios, tight bend)
 ros2 run agrobot_emra_controller emra_ctrl_bench --budget-ms 20 --repeats 3 --out /tmp/bench
 ```
 Measured so far (budget 20 ms, per cycle incl. window copy + distance fields): PC p99 ~3-5 ms, Raspberry Pi 4 p99 ~14.5 ms.

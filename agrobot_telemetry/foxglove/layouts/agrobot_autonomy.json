@@ -322,13 +322,13 @@
       "sortByLevel": false,
       "foxglovePanelTitle": "Node lifecycle states"
     },
-    "DiagnosticSummary!e655785": {
+    "DiagnosticSummary!63dc908": {
       "minLevel": 0,
       "pinnedIds": [],
-      "hardwareIdFilter": "nav_launch",
+      "hardwareIdFilter": "nav_plugins",
       "topicToRender": "/diagnostics",
-      "sortByLevel": true,
-      "foxglovePanelTitle": "Autonomy launch diagnostics"
+      "sortByLevel": false,
+      "foxglovePanelTitle": "Nav2 plugins loaded (planner / smoother / controller / localization ...)"
     },
     "RosOut!1c0a426": {
       "topicToRender": "/autonomy_manager/log",
@@ -434,7 +434,7 @@
         "first": "DiagnosticSummary!80c2998",
         "second": {
           "direction": "column",
-          "first": "DiagnosticSummary!e655785",
+          "first": "DiagnosticSummary!63dc908",
           "second": "RosOut!1c0a426",
           "splitPercentage": 40
         },

@@ -1,0 +1,5 @@
+<library path="agrobot_emra_smoother_plugin">
+  <class type="agrobot_emra_smoother::EmraSmoother" base_class_type="nav2_core::Smoother">
+    <description>Smooths the global planner's path with the AS-EMRA B-spline / Voronoi-field optimiser (validated, falls back to the input).</description>
+  </class>
+</library>

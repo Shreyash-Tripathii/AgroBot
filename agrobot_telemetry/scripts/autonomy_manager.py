@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-autonomy_manager: start, switch and shut down agrobot_navigation's autonomy.launch.py from a service call
+autonomy_manager: start, switch and shut down agrobot_navigation's autonomy launch from a service call
 (Foxglove buttons), and report what is going on inside it.
 
   /autonomy_manager/start_explore | start_mapping | start_localization | stop   std_srvs/Trigger
@@ -10,9 +10,16 @@ autonomy_manager: start, switch and shut down agrobot_navigation's autonomy.laun
   /autonomy_manager/log      rcl_interfaces/Log  everything the launch prints (transient_local, 300 lines)
   /diagnostics               hardware_id "nav_launch"     "Autonomy launch" + one entry per ROS node it started
                              hardware_id "nav_lifecycle"  lifecycle state of every lifecycle node in it
+                             hardware_id "nav_plugins"    which plugin is loaded in each part of the Nav2 stack
+                                                          (planner, smoother, controller, checkers, behaviors,
+                                                          costmap layers, behaviour tree, localization)
 
 Parameters: sim (bool, passes sim:=true), map_name (used by mapping to save / localization to load),
-extra_args (string of extra autonomy.launch.py arguments), stop_timeout (s, graceful shutdown before SIGTERM / SIGKILL).
+stack:  "default" (default) -> autonomy.launch.py       with controller:=dwb  (DWB controller + AMCL localization)
+        "emra"              -> autonomy_emra.launch.py  with controller:=emra (EMRA controller + EMRA localizer)
+extra_args (extra launch arguments appended last, normally empty), stop_timeout (s, graceful shutdown before
+SIGTERM / SIGKILL). stack / extra_args apply the next time a mode button is pressed, e.g.
+  ros2 param set /autonomy_manager stack emra        ros2 param set /autonomy_manager stack default
 """
 import os
 import re
@@ -25,6 +32,7 @@ import time
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from lifecycle_msgs.srv import GetState
+from rcl_interfaces.srv import GetParameters
 from rcl_interfaces.msg import Log
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -64,6 +72,7 @@ class AutonomyManager(Node):
         self.stop_timeout = float(d('stop_timeout', 30.0).value)
         d('map_name', '')
         d('extra_args', '')
+        d('stack', 'default')
 
         cb = ReentrantCallbackGroup()
         self.cb = cb
@@ -92,7 +101,12 @@ class AutonomyManager(Node):
         self.lifecycle = {}            # fqn -> (label, t)
         self.last_error = ''
         self.last_exit = None
+        self.param_clients = {}        # node -> GetParameters client
+        self.plugins = []              # cached DiagnosticStatus list (hardware_id nav_plugins)
+        self.plugins_t = 0.0
+        self.alive = True
         self._publish_state()
+        threading.Thread(target=self._plugin_worker, daemon=True).start()
 
     # ------------------------------------------------------------------ small helpers
     def _emit(self, name, text, level=None):
@@ -142,9 +156,16 @@ class AutonomyManager(Node):
             self.lc_clients.clear()
             self.pending.clear()
             self.last_error, self.last_exit = '', None
-            args = ['ros2', 'launch', 'agrobot_navigation', 'autonomy.launch.py',
+            stack = (self.get_parameter('stack').value or 'default').strip().lower()
+            if stack not in ('emra', 'default'):
+                self._note(f'unknown stack "{stack}" (use emra or default) - using default')
+                stack = 'default'
+            launch_file, controller = (('autonomy_emra.launch.py', 'emra') if stack == 'emra'
+                                       else ('autonomy.launch.py', 'dwb'))
+            args = ['ros2', 'launch', 'agrobot_navigation', launch_file,
                     f'mode:={"mapping" if mode == "explore" else mode}',
-                    f'explore:={"true" if mode == "explore" else "false"}']
+                    f'explore:={"true" if mode == "explore" else "false"}',
+                    f'controller:={controller}']
             if self.sim:
                 args.append('sim:=true')
             map_name = self.get_parameter('map_name').value
@@ -266,6 +287,112 @@ class AutonomyManager(Node):
             if fqn not in self.pending and self.lc_clients[fqn].service_is_ready():
                 self.pending[fqn] = (self.lc_clients[fqn].call_async(GetState.Request()), time.monotonic())
 
+    # ------------------------------------------------------------------ loaded Nav2 plugins
+    PLUGIN_SOURCES = [   # (row name, node, parameter listing the plugin names)
+        ('Global planner', '/planner_server', 'planner_plugins'),
+        ('Path smoother', '/smoother_server', 'smoother_plugins'),
+        ('Local controller', '/controller_server', 'controller_plugins'),
+        ('Goal checker', '/controller_server', 'goal_checker_plugins'),
+        ('Progress checker', '/controller_server', 'progress_checker_plugins'),
+        ('Behaviors (recoveries)', '/behavior_server', 'behavior_plugins'),
+        ('Local costmap layers', '/local_costmap/local_costmap', 'plugins'),
+        ('Global costmap layers', '/global_costmap/global_costmap', 'plugins'),
+    ]
+
+    @staticmethod
+    def _pval(v):
+        """rcl_interfaces/ParameterValue -> python (strings / string arrays only)"""
+        if v.type == 4:
+            return v.string_value
+        if v.type == 9:
+            return list(v.string_array_value)
+        return None
+
+    def _get_params(self, node, names, timeout=3.0):
+        cli = self.param_clients.get(node)
+        if cli is None:
+            cli = self.param_clients[node] = self.create_client(GetParameters, f'{node}/get_parameters',
+                                                                 callback_group=self.cb)
+        if not cli.service_is_ready():
+            return None
+        fut = cli.call_async(GetParameters.Request(names=names))
+        t0 = time.monotonic()
+        while not fut.done() and time.monotonic() - t0 < timeout:
+            time.sleep(0.02)
+        if not fut.done() or fut.result() is None:
+            return None
+        return [self._pval(v) for v in fut.result().values]
+
+    def _query_plugins(self, present):
+        rows = []
+        for title, node, list_param in self.PLUGIN_SOURCES:
+            st = DiagnosticStatus(name=title, hardware_id='nav_plugins')
+            if node not in present:
+                st.level, st.message = DiagnosticStatus.STALE, 'not running'
+                rows.append(st)
+                continue
+            # one parameter per request: asking for an undeclared one fails the whole request
+            lst = (self._get_params(node, [list_param]) or [None])[0]
+            if not (isinstance(lst, list) and lst):
+                single = (self._get_params(node, [list_param[:-1]]) or [None])[0]     # e.g. progress_checker_plugin
+                lst = [single] if isinstance(single, str) and single else None
+            if not lst:
+                st.level, st.message = DiagnosticStatus.WARN, f'{node}: no "{list_param}" parameter'
+                rows.append(st)
+                continue
+            types = [(self._get_params(node, [f'{n}.plugin']) or [None])[0] for n in lst]
+            parts = []
+            for n, t in zip(lst, types):
+                parts.append(f'{n} = {t or "?"}')
+                st.values.append(KeyValue(key=n, value=str(t or '?')))
+            st.level, st.message = DiagnosticStatus.OK, ', '.join(parts)
+            rows.append(st)
+        # behaviour tree used by NavigateToPose
+        st = DiagnosticStatus(name='Behavior tree (navigate_to_pose)', hardware_id='nav_plugins')
+        bt = self._get_params('/bt_navigator', ['default_nav_to_pose_bt_xml']) if '/bt_navigator' in present else None
+        if bt and bt[0]:
+            st.level, st.message = DiagnosticStatus.OK, os.path.basename(bt[0])
+            st.values.append(KeyValue(key='file', value=bt[0]))
+        elif '/bt_navigator' in present:
+            st.level, st.message = DiagnosticStatus.OK, 'Nav2 default (navigate_to_pose_w_replanning_and_recovery.xml)'
+        else:
+            st.level, st.message = DiagnosticStatus.STALE, 'not running'
+        rows.append(st)
+        # localization / map->odom source
+        st = DiagnosticStatus(name='Localization (map -> odom)', hardware_id='nav_plugins', level=DiagnosticStatus.OK)
+        if '/emra_localizer' in present:
+            st.message = 'EMRA localizer (agrobot_emra_localization)'
+        elif '/amcl' in present:
+            st.message = 'AMCL (nav2_amcl)' + (' + global_localizer spin' if '/global_localizer' in present else '')
+        elif '/slam_toolbox' in present:
+            st.message = 'SLAM Toolbox (mapping)'
+        else:
+            st.level, st.message = DiagnosticStatus.STALE, 'not running'
+        rows.append(st)
+        return rows
+
+    def _plugin_worker(self):
+        last_state = None
+        while self.alive and rclpy.ok():
+            time.sleep(1.0)
+            if self.state not in ('running', 'starting'):
+                if last_state != self.state:
+                    self.plugins = [DiagnosticStatus(name='Nav2 stack', hardware_id='nav_plugins',
+                                                     level=DiagnosticStatus.STALE, message='autonomy not running')]
+                last_state = self.state
+                continue
+            # query right after start (every 3 s while starting) and every 10 s while running
+            period = 3.0 if self.state == 'starting' or time.monotonic() - (self.started_at or 0) < 30 else 10.0
+            if time.monotonic() - self.plugins_t < period:
+                continue
+            try:
+                present = self._nodes_now()
+                self.plugins = self._query_plugins(present)
+            except Exception as e:      # never let the worker die
+                self._note(f'plugin query failed: {e}', Log.WARN)
+            self.plugins_t = time.monotonic()
+            last_state = self.state
+
     def _publish_diag(self, now):
         arr = DiagnosticArray()
         arr.header.stamp = self.get_clock().now().to_msg()
@@ -302,6 +429,7 @@ class AutonomyManager(Node):
                 arr.status.append(DiagnosticStatus(
                     level=STATE_LEVEL.get(label, DiagnosticStatus.WARN) if here else DiagnosticStatus.ERROR,
                     name=fqn, hardware_id='nav_lifecycle', message=label if here else 'missing'))
+        arr.status.extend(self.plugins)
         self.diag_pub.publish(arr)
 
     # ------------------------------------------------------------------ services
@@ -314,6 +442,7 @@ class AutonomyManager(Node):
         return res
 
     def shutdown(self):
+        self.alive = False
         try:
             self.stop()
         except Exception:

@@ -135,6 +135,16 @@ inline World makeClutter(unsigned seed = 3)
   return s;
 }
 
+// a box next to the straight line, the plan bends tightly around its right side (where corner cutting hurts)
+inline World makeBend()
+{
+  World s; s.name = "bend_round_box";
+  s.init(-2, -2, 8, 2); s.box(2.0, -0.15, 2.6, 0.45);
+  s.line({{-1.0, 0.0}, {1.0, 0.0}, {1.7, -0.52}, {2.9, -0.52}, {3.6, 0.0}, {6.0, 0.0}});
+  s.start = {-1.0, 0.0, 0.0}; s.inflate();
+  return s;
+}
+
 struct RunStats
 {
   std::string scenario;
@@ -147,6 +157,7 @@ struct RunStats
   double mean_iterations{0.0};
   double warm_fraction{0.0};
   double min_clearance{1e9};
+  double max_xtrack{0.0}, sum_xtrack{0.0};        // distance of the robot centre to the plan (m)
 };
 
 inline double percentile(std::vector<double> v, double p)
@@ -202,6 +213,15 @@ inline RunStats runClosedLoop(const World & world, const CoreParams & cp, double
       if (acc <= 3.0) {local.push_back(world.plan[i]);}
     }
     if (local.size() < 2) {local.push_back(local.back());}
+    double xt = 1e9;
+    for (size_t i = 0; i + 1 < world.plan.size(); ++i) {
+      const Vec2 & a = world.plan[i];
+      const double dx = world.plan[i + 1].x - a.x, dy = world.plan[i + 1].y - a.y, l2 = dx * dx + dy * dy;
+      const double u = l2 > 1e-12 ? std::clamp(((r.x - a.x) * dx + (r.y - a.y) * dy) / l2, 0.0, 1.0) : 0.0;
+      xt = std::min(xt, std::hypot(a.x + u * dx - r.x, a.y + u * dy - r.y));
+    }
+    rs.max_xtrack = std::max(rs.max_xtrack, xt);
+    rs.sum_xtrack += xt;
     core.setPlan(local);
     core.setRemainingDistance(remaining);
     const CoreOutput o = core.compute(r, v, w, t);

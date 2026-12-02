@@ -36,12 +36,17 @@ struct CoreParams
   double max_v{0.26}, min_v{0.0}, max_w{1.0};
   double acc_v{2.5}, dec_v{2.5}, acc_w{3.2};
   // footprint (rectangle + padding, covered by three circles along the x axis)
-  double foot_length{0.345}, foot_width{0.305}, foot_padding{0.01}, margin{0.0};
+  double foot_length{0.345}, foot_width{0.305}, foot_padding{0.0}, margin{0.0};
   // escape mode (the robot already stands inside the collision envelope): gentle, goal-oriented exit
   double escape_speed{0.12}, escape_max_w{0.6}, escape_reverse_penalty{2.0}, escape_pen_tol{0.002}, escape_slack{0.03}, escape_pen_weight{10.0};
-  // cost weights
-  double w_path{6.0}, w_progress{4.0}, w_heading{2.0}, w_obstacle{1.0}, w_smooth{0.2}, w_change{0.3};
+  // cost weights. Path distance is linear beyond path_huber_m (a 10-20 cm deviation must cost something), progress is
+  // measured ALONG the plan (a chord across a bend earns nothing), heading is compared with the plan at every step.
+  double w_path{8.0}, w_path_heading{1.5}, w_progress{4.0}, w_heading{1.0}, w_obstacle{1.0}, w_smooth{0.2}, w_change{0.3};
+  double path_huber_m{0.03};
   double lookahead{1.2}, goal_slowdown{0.6};
+  // slow down before bends so the turn is physically followable: v <= curvature_w_frac * max_w / curvature
+  bool curvature_slowdown{true};
+  double curvature_w_frac{0.7}, curvature_min_v{0.1}, curvature_window_m{0.8};
   double warm_start_max_age_s{0.4};
 };
 
@@ -75,6 +80,14 @@ public:
   LocalGrid & grid() {return grid_;}
   // Plan in the grid frame, ordered from the robot towards the goal (the plugin prunes behind the robot).
   void setPlan(const std::vector<Vec2> & plan);
+  // Where a point lies relative to the plan: arc length from the plan start, distance and plan heading there.
+  struct Projection
+  {
+    int idx{0};
+    double s{0.0}, dist{0.0}, tangent{0.0};
+  };
+  Projection project(double x, double y, int hint) const;   // local search around the sample `hint`
+  int nearestSample(double x, double y) const;
   void reset() {prev_valid_ = false;}
   void setSpeedLimit(double v) {speed_limit_ = v;}
   // Path length from the robot to the true goal (the plan given to setPlan may be cropped to the window).
@@ -89,6 +102,8 @@ private:
     Vec2 p;
     double tangent{0.0};
     double goal_dist{0.0};          // straight-line distance robot -> end of plan
+    int idx{0};                     // plan sample closest to the robot
+    double s{0.0};                  // arc length of the target point
   };
   Target findTarget(const Pose2 & robot) const;
   Evaluation evaluate(const double * x, const Pose2 & robot, double v0, double w0, const Target & tg,
@@ -98,6 +113,13 @@ private:
   CoreParams p_;
   LocalGrid grid_;
   std::vector<Vec2> plan_;
+  std::vector<Vec2> samples_;       // the plan resampled to a uniform spacing ds_
+  std::vector<double> tangent_;     // plan heading at every sample
+  double ds_{0.05};
+  // knot values of a rollout that steers back onto the plan and follows it (seed and cold start)
+  void followSeed(const Pose2 & robot, double v0, double w0, int idx, double vcap, double wmax,
+    double * knots) const;
+  double curvatureCap(int idx, double wmax) const;
   Emra emra_;
   double speed_limit_{-1.0};
   double remaining_{-1.0};

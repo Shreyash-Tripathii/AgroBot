@@ -192,7 +192,16 @@ def launch_setup(context, *args, **kwargs):
         raise RuntimeError(f"controller:='{controller}' invalid; use dwb or emra")
     nav2_files = [nav2_params_path]
     if controller == 'emra':
-        nav2_files.append(os.path.join(share_dir, 'config', 'emra_controller.yaml'))
+        # the EMRA controller's parameters live in the EMRA stack's file: take only controller_server.FollowPath
+        import yaml
+        with open(os.path.join(share_dir, 'config', 'nav2_params_emra.yaml')) as fh:
+            fp = yaml.safe_load(fh)['controller_server']['ros__parameters']['FollowPath']
+        if sim:
+            # this dict would win over sim_speed_overrides.yaml: leave the keys that file sets to it
+            with open(os.path.join(share_dir, 'config', 'sim_speed_overrides.yaml')) as fh:
+                for k in yaml.safe_load(fh)['controller_server']['ros__parameters']['FollowPath']:
+                    fp.pop(k, None)
+        nav2_files.append({f'FollowPath.{k}': v for k, v in fp.items()})
     if sim:
         nav2_files.append(os.path.join(share_dir, 'config', 'sim_speed_overrides.yaml'))
     slam_params_path = os.path.join(share_dir, 'config', 'slam_toolbox_params.yaml')
@@ -394,8 +403,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'controller',
             default_value='dwb',
-            description="Nav2 local controller: 'dwb' (default) or 'emra' (agrobot_emra_controller, "
-                        "config/emra_controller.yaml)",
+            description="Nav2 local controller: 'dwb' (default) or 'emra' (agrobot_emra_controller; its "
+                        "parameters are read from config/nav2_params_emra.yaml)",
         ),
         DeclareLaunchArgument(
             'sim',
