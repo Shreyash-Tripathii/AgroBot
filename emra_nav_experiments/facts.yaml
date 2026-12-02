@@ -1,4 +1,4 @@
-# Filled from the source of branch emra-nav-experiments (tag emra-nav-results-v5). UNKNOWN = not determinable.
+# Filled from the source of branch emra-nav-experiments (tag emra-nav-results-v6). UNKNOWN = not determinable.
 platform:
   ros2_distro: jazzy
   nav2_version: 1.3.13

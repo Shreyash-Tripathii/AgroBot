@@ -16,8 +16,8 @@ BOX_H = 0.6
 VARIANTS = {
     'A': ('A', 'Env A as mapped'),
     'B': ('B', 'Env B as mapped'),
-    'A2': ('A2', 'Env A scaled x2: arena of the moving-obstacle block C2'),
-    'B2': ('B2', 'Env B scaled x2: arena of the moving-obstacle block C2'),
+    'A2': ('A2', 'Env A scaled x2: arena of the controller blocks C1 / C2'),
+    'B2': ('B2', 'Env B scaled x2: arena of the controller blocks C1 / C2'),
     'A_noise3': ('A', 'Env A, LiDAR noise x3 (extra noise added to /scan, world unchanged)'),
     'A_moved': ('A', 'Env A, the central L block moved 0.20 m in -y (map unchanged)'),
     'A_unmapped': ('A', 'Env A with 3 unmapped 0.20 m boxes (map unchanged)'),

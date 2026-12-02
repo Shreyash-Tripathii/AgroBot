@@ -24,6 +24,10 @@ def test_trial_counts_match_the_budget():
         t = f()
         assert len({x['id'] for x in t}) == len(t)
         assert t == f()                                                  # deterministic
+    c1, c2 = ({t['id']: t for t in blocks.BLOCKS[b]()} for b in ('C1', 'C2'))
+    assert set(c1) == set(c2) and {t['world'] for t in c1.values()} == {'A2', 'B2'}
+    for k in c1:                                                         # C1 and C2 differ only in the cylinder
+        assert {n for n in c1[k] if c1[k][n] != c2[k][n]} == {'obstacle'}
     first = [t['condition'] for t in blocks.BLOCKS['C1']()[:4]]
     assert sorted(first) == sorted(configs.CONTROLLERS)                  # round robin
     assert len(bench_s1.trials()) == 2 * 53 * 3

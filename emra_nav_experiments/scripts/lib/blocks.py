@@ -66,16 +66,13 @@ def l3():
 
 
 def c1(dynamic=False):
-    """C1 runs in the real arenas. C2 (dynamic) runs in the same shapes scaled x2 (world A2 / B2), which leave room for a
-    moving obstacle; `env` stays A / B for the tables."""
+    """C1 (static) and C2 (moving obstacle) run in the same arenas, Env A / B scaled x2 (world A2 / B2), with the same
+    query and time cap, so that they differ only in the cylinder; `env` stays A / B for the tables."""
     out = []
     for env in ENVS:
         for r, cond in runner.interleave(range(N_NAV), configs.CONTROLLERS, (5200 if dynamic else 5100) + ord(env)):
-            if dynamic:
-                out.append(_nav(f'{env}2_r{r}_{cond}', env, cond, r, 150, world=env + '2', controller=cond, obstacle=True,
-                                expected_s=60.0))
-            else:
-                out.append(_nav(f'{env}_r{r}_{cond}', env, cond, r, 90, controller=cond, obstacle=False, expected_s=30.0))
+            out.append(_nav(f'{env}2_r{r}_{cond}', env, cond, r, 150, world=env + '2', controller=cond, obstacle=dynamic,
+                            expected_s=60.0))
     return out
 
 
