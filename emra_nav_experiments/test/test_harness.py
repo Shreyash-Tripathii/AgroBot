@@ -13,7 +13,8 @@ import yaml
 
 import analyze
 import bench_s1
-from lib import blocks, configs, executors, geom, runner
+from lib import blocks, configs, crossing, executors, geom, runner, worlds
+from lib import blocks as blocks_mod
 
 
 def test_trial_counts_match_the_budget():
@@ -284,13 +285,59 @@ def test_kill_and_ctrl_c_interrupt_a_block_cleanly(tmp_path):
     assert r.stdout.split('\n')[:2] == ['interrupted True'] * 2, r.stdout + r.stderr
 
 
-def test_obstacle_crossing_geometry():
-    plan = [[x, 0.0] for x in np.linspace(0, 5, 100)]
-    c = executors.crossing(plan, np.array([[2.0, 3.0, 0.1, 0.1]]))
-    assert c['cross'][0] == pytest.approx(3.0, abs=0.06) and c['s_trigger'] == pytest.approx(2.0, abs=0.06)
-    t_robot = 1.0 / 0.26
-    at = np.array(c['start']) + np.array(c['vel']) * t_robot
-    assert np.allclose(at, c['cross'], atol=0.01)                      # both reach the crossing point together
+@pytest.mark.parametrize('env', ['A2', 'B2'])
+def test_dynamic_arenas_and_their_crossing(env):
+    base = geom.blocks_of(env[0])
+    assert np.allclose(geom.blocks_of(env), 2 * base, atol=1e-3)                  # the same shapes, twice the size
+    m = geom.Map(geom.map_yaml_of(env))
+    assert m.w * m.res > 9 and m.occupied.any() and m.free.any()
+    q = geom.queries(env)
+    d, blocks = q['dynamic'], geom.blocks_of(env)
+    c = d['crossing']
+    assert c == crossing.choose(d['ref_path'], blocks)                            # the stored crossing follows the rule
+    path, s = crossing.arc(d['ref_path'])
+    assert np.allclose(path[0], q['q1']['start'][:2], atol=0.1) and np.allclose(path[-1], q['q1']['goal'][:2], atol=0.1)
+    start, end, cross = (np.array(c[k]) for k in ('start', 'end', 'cross'))
+    run = start + np.linspace(0, 1, 300)[:, None] * (end - start)
+    assert geom.dist_to_boxes(run, blocks).min() >= worlds.OBSTACLE_RADIUS       # never inside a wall
+    warn = np.linalg.norm(start - cross) / worlds.OBSTACLE_SPEED
+    assert warn == pytest.approx(crossing.WARN_S, abs=0.01)
+    assert (c['s_cross'] - c['s_trigger']) / configs.V_MAX == pytest.approx(warn, abs=0.01)   # both arrive together
+    u = (cross - start) / np.linalg.norm(cross - start)
+    for tb in np.arange(0, warn, 0.1):                                            # seen for the whole approach
+        robot = path[np.searchsorted(s, c['s_cross'] - configs.V_MAX * tb)]
+        assert crossing.in_sight(robot, cross - u * worlds.OBSTACLE_SPEED * tb, blocks)
+    assert np.linalg.norm(end - cross) >= crossing.EXIT_MIN
+    c2 = [t for t in blocks_mod.BLOCKS['C2']() if t['world'] == env]
+    assert len(c2) == 20 and c2[0]['env'] == env[0] and c2[0]['start'] == q['q1']['start']
+
+
+def test_obstacle_is_started_by_progress_and_removed():
+    calls = []
+
+    class B:
+        def place_obstacle(self, xy):
+            calls.append(('place', tuple(xy)))
+
+        def move_obstacle(self, v):
+            calls.append(('move', tuple(np.round(v, 3))))
+
+    class P:
+        gt = None
+    ex = executors.Navigate.__new__(executors.Navigate)
+    ex.backend, ex.probe = B(), P()
+    d = geom.queries('A2')['dynamic']
+    path, s = crossing.arc(d['ref_path'])
+    c, ob = d['crossing'], {'state': 'wait', 'plan': None}
+    ex.probe.gt = (*path[np.searchsorted(s, c['s_trigger'] - 0.2)], 0.0)
+    ex.obstacle_logic({}, ob, 'A2', 10.0, True)
+    assert ob['state'] == 'wait' and not calls
+    ex.probe.gt = (*path[np.searchsorted(s, c['s_trigger'] + 0.01)], 0.0)
+    ex.obstacle_logic({}, ob, 'A2', 20.0, True)
+    assert ob['state'] == 'moving' and calls[0] == ('place', tuple(c['start']))
+    assert np.hypot(*calls[1][1]) == pytest.approx(worlds.OBSTACLE_SPEED, abs=0.001)
+    ex.obstacle_logic({}, ob, 'A2', ob['until'], True)
+    assert ob['state'] == 'done' and calls[-1] == ('place', (20.0, 20.0))
 
 
 # ---------------------------------------------------------------- analysis on generated results

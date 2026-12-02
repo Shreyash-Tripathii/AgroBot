@@ -482,8 +482,9 @@ class Package:
             ax.axis('off')
         h = OrderedDict()
         for ax, (b, env, res) in zip(axes.ravel(), panels):
-            self.draw_map(ax, env)
-            ax.set_title(f'{b} Env {env}')
+            world = next(d.get('world', env) for d in res if d['env'] == env)
+            self.draw_map(ax, world)
+            ax.set_title(f'{b} Env {env}' + (' (x2)' if world != env else ''))
             for d in [d for d in res if d['env'] == env]:
                 a = table(os.path.join(d['_dir'], 'track.csv'))
                 if not a:

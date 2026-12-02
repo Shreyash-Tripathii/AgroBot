@@ -1,7 +1,7 @@
 # EMRA-Nav experiments: changes, choices, known issues
 
-Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v3`
-(v3 = v2 plus the harness fixes found in Gazebo, see below; the methods are the same).
+Branch `emra-nav-experiments` (base: main 33fad6b). Run the experiments with tag `emra-nav-results-v4`
+(v3 = v2 plus the harness fixes found in Gazebo; v4 = v3 plus new arenas for C2 only; the methods are the same).
 (`emra-nav-results-v1` is the same harness with the old kidnap rule; nothing was run with it in Gazebo).
 
 ## Plugin changes (defaults keep the behaviour)
@@ -76,9 +76,15 @@ behaved alike. Shreyash decided (2026-12-02) to leave this as it is, since AMCL 
   (lib/geom.py). Env_Sym: Env A's arena as a rectangle with the L block and its 180-degree copy.
 - C1, C2: AMCL started at the true pose. F1 DEFAULT / NAV2_STRONG likewise: their standstill error starts near zero by
   construction, so compare stationary error with that in mind.
+- C2 arenas (Shreyash, 2026-12-02: the real arenas are too small for a moving obstacle): Env A and Env B with every block
+  scaled x2 (`envs/env_A2`, `envs/env_B2`, built by `scripts/make_dyn_arenas.py`), query q1 scaled likewise, time cap
+  150 s. Only C2 uses them; C1 stays in the real-size arenas, so C1 and C2 are NOT directly comparable (say so in the
+  paper). Tables keep env = A / B.
 - C2 cylinder: diameter 0.35 m, 0.4 m/s, visible to the lidar, no physics collision (contact is computed from ground
-  truth). It appears when the robot is 1.0 m (along its first plan) before the crossing point, from the side with more
-  free space, timed to reach the point together with a robot at 0.26 m/s. It can pass through walls.
+  truth). Its path is fixed per arena (stored in `queries.yaml`, rule in `scripts/lib/crossing.py`, chosen from geometry
+  before any controller ran there): 60-120 deg to the NavFn reference path, never inside a wall, in line of sight for its
+  whole 6 s approach, meeting a robot that keeps 0.26 m/s, continuing >= 0.8 m beyond the path, then removed. It starts
+  when the robot reaches the point 6 s (1.56 m) before the meeting point, so every run sees the same encounter.
 - L3 kidnap: teleport after 35 % of the straight-line distance, to a pose >= 1.5 m away (same pose for both methods).
   Nav2 normally aborts, so the goal is re-sent every 3 s; the run ends 60 s after the kidnap, or earlier once the estimate
   has been right for 4 s.
@@ -109,9 +115,15 @@ not in `~/emra_nav_results`). NOT run: T1 on the Raspberry Pi.
   every measured trial of L1, and L1b stores only the scan and the ground-truth pose.
 
 ### Open questions about the trial design (smoke runs, one repetition; nothing changed, Shreyash decides)
-- C2: the cylinder passes through walls, so it can appear too late for anyone. Arena B: 78 % of its approach is inside
-  walls, first line of sight 0.4-0.7 m from the robot about 0.2 s before contact; 3 of 4 controllers collided. Arena A:
-  visible after about 1.1 s; 4 of 4 collided.
+- C2 in the x2 arenas (one smoke run per controller and arena, 2026-12-02): the cylinder is visible for its whole approach
+  (2.0-2.5 m away when it appears) and a separate check showed lidar and local costmap see it standing and moving. All
+  8 runs still ended in contact. By geometry a robot that stops 0.41 m (A2) / 0.51 m (B2) short of the meeting point is
+  not touched, but at that moment (1.6 / 2.0 s ahead) the cylinder is still 0.63 / 0.78 m beside the path, and a
+  controller that treats it as standing still has no reason to stop. DWB and EMRA-C did not slow before contact in A2;
+  RPP and MPPI braked late. Open: Shreyash decides whether the meeting timing changes.
+- (C2, resolved) in the real-size arenas the cylinder came out of walls too late to avoid (Arena B: 3 of 4 controllers
+  hit, first sight about 0.2 s before contact; Arena A: 4 of 4). Replaced by the x2 arenas and the fixed crossing above;
+  C2 had no real runs yet.
 - Arena A query q1 needs a half turn at the goal. In F1 both stacks with EMRA-L (ONLY_L with DWB, EMRA_FULL with
   EMRA-C) reached the goal area and then alternated between turning to the goal heading and driving back to the goal
   point until the 90 s cap (7 recoveries). The AMCL stacks and all C1 controllers (AMCL) succeeded, DWB and RPP ending

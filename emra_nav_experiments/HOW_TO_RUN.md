@@ -3,7 +3,7 @@
 All commands from `~/ros2_ws/src/AgroBot/emra_nav_experiments`. Results go to `~/emra_nav_results/` (outside the repo).
 
 ## 0. Once
-Use branch `emra-nav-experiments` at tag `emra-nav-results-v3`.
+Use branch `emra-nav-experiments` at tag `emra-nav-results-v4`.
 ```bash
 cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-select agrobot_emra_controller agrobot_emra_smoother agrobot_emra_localization agrobot_navigation agrobot_gazebo agrobot_description agrobot_bringup emra_nav_experiments
 ```
@@ -16,9 +16,9 @@ cd ~/ros2_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-sele
 ./run.sh L1 --smoke 2 --world A
 ```
 ```bash
-./run.sh C2 --smoke 1 --world A --only EMRA_C
+./run.sh C2 --smoke 1 --world A2 --only EMRA_C
 ```
-Check: no `HARNESS ERROR`; in `~/emra_nav_results_smoke/C2/runs/A_r0_EMRA_C/` the file `obstacle.csv` has rows with
+Check: no `HARNESS ERROR`; in `~/emra_nav_results_smoke/C2/runs/A2_r0_EMRA_C/` the file `obstacle.csv` has rows with
 numbers (the cylinder appeared and moved: x, y change), `result.json` has `obstacle_seen: true`. L1 should report a
 time to first correct pose for EMRA_L. Smoke results never mix with real ones.
 
@@ -29,11 +29,11 @@ time to first correct pose for EMRA_L. Smoke results never mix with real ones.
 | L1b | `./run.sh L1b` | 200 scans | ~6 min | 18 min |
 | F1 | `./run.sh F1` | 40 | ~40 min | 80 min |
 | C1 | `./run.sh C1` | 40 | ~28 min | 68 min |
-| C2 | `./run.sh C2` | 40 | ~28 min | 68 min |
+| C2 (x2 arenas) | `./run.sh C2` | 40 | ~45 min | 108 min |
 | L2 | `./run.sh L2` | 80 | ~20 min | 30 min |
 | L3 | `./run.sh L3` | 20 | ~25 min | 35 min |
 
-\* from the stand-in tests plus about 1 min per Gazebo launch: about **3 h 15 min** in total. Based on estimates and short smoke runs;
+\* from the stand-in tests plus about 1 min per Gazebo launch: about **3 h 30 min** in total. Based on estimates and short smoke runs;
 each block prints a projected finish time after every 10 runs.
 
 All seven in one go:
