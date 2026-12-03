@@ -55,4 +55,10 @@ if(BUILD_TESTING)
   target_compile_definitions(test_localization PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
 endif()
 
+# emra_loc_core is exported as agrobot_emra_localization::emra_loc_core (used by the offline evaluation tools)
+install(TARGETS emra_loc_core EXPORT export_emra_loc_core
+  ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
+install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+ament_export_targets(export_emra_loc_core HAS_LIBRARY_TARGET)
+ament_export_dependencies(agrobot_emra_controller)
 ament_package()

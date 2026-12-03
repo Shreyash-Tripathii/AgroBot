@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "agrobot_emra_controller/emra.hpp"
+#include "agrobot_emra_controller/dynamic_tracker.hpp"
 #include "agrobot_emra_controller/local_grid.hpp"
 
 namespace agrobot_emra_controller
@@ -48,6 +49,10 @@ struct CoreParams
   bool curvature_slowdown{true};
   double curvature_w_frac{0.7}, curvature_min_v{0.1}, curvature_window_m{0.8};
   double warm_start_max_age_s{0.4};
+  // moving obstacles (setMovingObstacles; none = previous behaviour): constant-velocity prediction. No footprint circle
+  // may come closer to a predicted obstacle than it is now, during the rollout AND while the robot would stand still
+  // at the end of it for dyn_tail_s more (so it never stops in an obstacle's way); soft cost inside dyn_margin.
+  double dyn_tail_s{2.0}, dyn_margin{0.3}, w_dynamic{3.0};
 };
 
 struct CoreStats
@@ -59,6 +64,8 @@ struct CoreStats
   bool escape{false};               // escape mode was active this cycle
   double start_pen{0.0};            // deepest penetration at the start pose (m)
   double cost{0.0}, violation{0.0};
+  double dyn_violation{0.0};         // part of the optimiser's violation caused by predicted moving obstacles
+  int moving{0};                    // moving obstacles considered this cycle
 };
 
 struct CoreOutput
@@ -69,6 +76,16 @@ struct CoreOutput
   int n_traj{0};
   std::array<Pose2, kMaxSteps + 1> traj{};
 };
+
+// Final alignment (only the goal heading is left). Entered when the path left is within 80 % of the goal tolerance.
+// A skid-steer drifts while turning on the spot, so once entered it is judged by the straight distance to the goal (the
+// path left grows beside an old path) and kept up to 1.5 x the tolerance until the heading is done; left earlier it
+// alternates between turning to the goal heading and back to the goal point.
+inline bool finalAlignment(bool aligning, double remaining, double goal_dist, double yaw_err, double xy_tol)
+{
+  if (!aligning) {return remaining <= 0.8 * xy_tol;}
+  return goal_dist <= xy_tol || (goal_dist <= 1.5 * xy_tol && std::abs(yaw_err) > 0.05);
+}
 
 class ControllerCore
 {
@@ -92,6 +109,8 @@ public:
   void setSpeedLimit(double v) {speed_limit_ = v;}
   // Path length from the robot to the true goal (the plan given to setPlan may be cropped to the window).
   void setRemainingDistance(double d) {remaining_ = d;}
+  // Moving obstacles in the grid frame, positions at the time of the next compute().
+  void setMovingObstacles(const std::vector<MovingObstacle> & o) {moving_ = o;}
 
   // `now_s` is any monotonic time in seconds (used for the age of the warm start).
   CoreOutput compute(const Pose2 & robot, double v0, double w0, double now_s);
@@ -135,6 +154,9 @@ private:
   std::array<double, 3> pen0_{};     // per circle; in escape mode every circle may reach start_pen + escape_slack
   double pen_allow_{0.0};
   bool escape_{false};
+  std::vector<MovingObstacle> moving_;
+  std::vector<double> dyn_allow_;    // per moving obstacle: penetration already present at the start
+  double dynPen(const MovingObstacle & o, double t, const Pose2 & p, double rr) const;
 };
 
 }  // namespace agrobot_emra_controller

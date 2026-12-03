@@ -1,3 +1,4 @@
+#include <array>
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -237,6 +238,90 @@ TEST(Core, EscapesFromAnObstacleRightAhead)
   EXPECT_TRUE(o.stats.escape);
   EXPECT_TRUE(o.feasible);
   EXPECT_TRUE(std::abs(o.v) > 0.01 || std::abs(o.w) > 0.05) << "v=" << o.v << " w=" << o.w;
+}
+
+TEST(Core, FinalAlignmentDoesNotFlipAtOneThreshold)
+{
+  EXPECT_FALSE(finalAlignment(false, 0.22, 0.15, 1.0, 0.25));   // path left not yet within 0.2
+  EXPECT_TRUE(finalAlignment(false, 0.19, 0.19, 3.0, 0.25));
+  EXPECT_TRUE(finalAlignment(true, 0.40, 0.23, 1.0, 0.25));     // long way along an old path, goal still close
+  EXPECT_TRUE(finalAlignment(true, 0.40, 0.33, 1.0, 0.25));     // drifted out while turning: finish the turn
+  EXPECT_FALSE(finalAlignment(true, 0.40, 0.33, 0.0, 0.25));    // heading done but still outside: drive back
+  EXPECT_FALSE(finalAlignment(true, 0.50, 0.40, 1.0, 0.25));    // far off: drive back
+}
+
+// ---- moving obstacles ----
+TEST(Dynamic, TheCrossingIsACollisionCourseWithoutPrediction)
+{
+  const RunStats rs = runClosedLoop(makeCrossing(), CoreParams(), 20.0, 60.0, false);
+  EXPECT_GT(rs.mover_hits, 0);
+}
+
+TEST(Dynamic, PredictionAvoidsACrossingCylinder)
+{
+  for (double angle : {60.0, 90.0, 120.0}) {
+    for (double side : {1.0, -1.0}) {
+      const RunStats rs = runClosedLoop(makeCrossing(angle, side), CoreParams(), 20.0, 60.0, true);
+      EXPECT_EQ(rs.mover_hits, 0) << "angle " << angle << " side " << side << " gap " << rs.min_mover_gap;
+      EXPECT_TRUE(rs.reached) << "angle " << angle << " side " << side;
+      EXPECT_EQ(rs.collisions, 0);
+      EXPECT_LT(rs.sim_time_s, 8.0 / 0.26 + 10.0);           // at most ~10 s lost waiting
+    }
+  }
+}
+
+TEST(Dynamic, NoMovingObstaclesMeansNoChange)
+{
+  World w = makeBend();
+  const RunStats a = runClosedLoop(w, CoreParams(), 20.0, -1.0, false);
+  const RunStats b = runClosedLoop(w, CoreParams(), 20.0, -1.0, true);   // nothing to sense
+  EXPECT_EQ(a.steps, b.steps);
+  EXPECT_DOUBLE_EQ(a.max_xtrack, b.max_xtrack);
+}
+
+namespace
+{
+// Ideal scan from `s` of a static wall segment, a small static box and a cylinder.
+std::vector<Vec2> fakeScan(const Vec2 & s, const Vec2 & cyl, double r)
+{
+  std::vector<Vec2> pts;
+  for (int i = 0; i < 720; ++i) {
+    const double a = -M_PI + i * M_PI / 360.0, dx = std::cos(a), dy = std::sin(a);
+    double best = 1e9;
+    if (std::abs(dy) > 1e-9) {                                   // wall y = 2.0, x in [-3, 6]
+      const double t = (2.0 - s.y) / dy, x = s.x + t * dx;
+      if (t > 0 && x > -3 && x < 6) {best = t;}
+    }
+    for (const auto & c : {std::array<double, 3>{cyl.x, cyl.y, r}, std::array<double, 3>{1.0, -1.0, 0.08}}) {
+      const double ox = s.x - c[0], oy = s.y - c[1], b = ox * dx + oy * dy, disc = b * b - (ox * ox + oy * oy - c[2] * c[2]);
+      if (disc >= 0) {const double t = -b - std::sqrt(disc); if (t > 0) {best = std::min(best, t);}}
+    }
+    pts.push_back(best < 8.0 ? Vec2{s.x + best * dx, s.y + best * dy} : Vec2{NAN, NAN});
+  }
+  return pts;
+}
+}  // namespace
+
+TEST(Dynamic, TrackerFindsOnlyTheMovingCylinder)
+{
+  DynamicTracker tr;
+  std::mt19937 rng(3);
+  std::normal_distribution<double> noise(0.0, 0.01);
+  for (int k = 0; k <= 20; ++k) {                                 // 2 s at 10 Hz, the robot itself drives +x at 0.26
+    const double t = 0.1 * k;
+    const Vec2 s{0.26 * t, 0.0}, cyl{2.0 + 0.0 * t, -1.5 + 0.4 * t};
+    auto pts = fakeScan(s, cyl, 0.175);
+    for (auto & p : pts) {if (std::isfinite(p.x)) {p.x += noise(rng); p.y += noise(rng);}}
+    tr.update(t, pts, s);
+  }
+  const auto obs = tr.obstacles(2.0);
+  ASSERT_EQ(obs.size(), 1u);
+  EXPECT_NEAR(obs[0].vx, 0.0, 0.06);
+  EXPECT_NEAR(obs[0].vy, 0.4, 0.06);
+  EXPECT_NEAR(obs[0].x, 2.0, 0.08);
+  EXPECT_NEAR(obs[0].y, -0.7, 0.08);
+  EXPECT_GT(obs[0].r, 0.12);
+  EXPECT_LT(obs[0].r, 0.35);
 }
 
 int main(int argc, char ** argv)

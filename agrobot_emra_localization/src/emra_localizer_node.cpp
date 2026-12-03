@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -104,12 +105,21 @@ public:
     d("track.gate_xy", rclcpp::ParameterValue(0.30));
     d("track.gate_th", rclcpp::ParameterValue(0.35));
     d("track.lost_scans", rclcpp::ParameterValue(15));
+    // kidnap detection (LossDetector); false = the fixed min_score / lost_scans rule above
+    d("track.loss.adaptive", rclcpp::ParameterValue(false));
+    d("track.loss.floor", rclcpp::ParameterValue(0.35));
+    d("track.loss.ratio", rclcpp::ParameterValue(0.65));
+    d("track.loss.reference_alpha", rclcpp::ParameterValue(0.05));
+    d("track.loss.window", rclcpp::ParameterValue(8));
+    d("track.loss.window_count", rclcpp::ParameterValue(5));
+    d("clear_costmaps_on_relocalize", rclcpp::ParameterValue(false));   // also clear after a fix that ends LOST
     // fixed start pose (simulation trials) and costmap clearing at the first fix
     d("set_initial_pose", rclcpp::ParameterValue(false));
     d("initial_pose.x", rclcpp::ParameterValue(0.0));
     d("initial_pose.y", rclcpp::ParameterValue(0.0));
     d("initial_pose.yaw", rclcpp::ParameterValue(0.0));
     d("clear_costmaps_on_fix", rclcpp::ParameterValue(true));
+    d("random_seed", rclcpp::ParameterValue(0));     // offset of the search seeds (experiments: independent repeats)
   }
 
 protected:
@@ -134,9 +144,16 @@ protected:
     lp_.iters = i("track.iters"); lp_.prior_weight = f("track.prior_weight");
     lp_.prior_sigma_xy = f("track.prior_sigma_xy"); lp_.prior_sigma_th = f("track.prior_sigma_th");
     upd_d_ = f("track.update_min_d"); upd_a_ = f("track.update_min_a"); upd_t_ = f("track.update_max_interval_s");
-    track_min_score_ = f("track.min_score"); gate_xy_ = f("track.gate_xy"); gate_th_ = f("track.gate_th");
-    lost_scans_ = i("track.lost_scans");
+    gate_xy_ = f("track.gate_xy"); gate_th_ = f("track.gate_th");
+    loc::LossParams loss;
+    loss.min_score = f("track.min_score"); loss.lost_scans = i("track.lost_scans");
+    loss.adaptive = b("track.loss.adaptive"); loss.floor = f("track.loss.floor"); loss.ratio = f("track.loss.ratio");
+    loss.reference_alpha = f("track.loss.reference_alpha"); loss.window = i("track.loss.window");
+    loss.window_count = i("track.loss.window_count");
+    loss_.configure(loss);
+    clear_on_reloc_ = b("clear_costmaps_on_relocalize");
     clear_on_fix_ = b("clear_costmaps_on_fix");
+    seed_offset_ = i("random_seed");
     if (b("set_initial_pose")) {
       pending_init_ = true;
       init_pose_ = {f("initial_pose.x"), f("initial_pose.y"), f("initial_pose.yaw")};
@@ -152,6 +169,8 @@ protected:
     cand_pub_ = create_publisher<geometry_msgs::msg::PoseArray>("emra_localizer/candidates", rclcpp::QoS(1).transient_local());
     state_pub_ = create_publisher<std_msgs::msg::String>("emra_localizer/state", rclcpp::QoS(1).transient_local());
     cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>(s("cmd_vel_topic"), 10);
+    status_pub_ = rclcpp::create_publisher<std_msgs::msg::String>(
+      get_node_topics_interface(), "emra_localizer/status", rclcpp::QoS(10));
     clear_clients_ = {
       create_client<nav2_msgs::srv::ClearEntireCostmap>("/global_costmap/clear_entirely_global_costmap"),
       create_client<nav2_msgs::srv::ClearEntireCostmap>("/local_costmap/clear_entirely_local_costmap")};
@@ -287,17 +306,18 @@ private:
     }
     if (state_ == State::LOST) {propagate(odom, stamp);}
     last_global_ = now;
-    gp_.seed = ++search_count_;
-    const loc::GlobalResult g = loc::globalSearch(field_, pts, gp_);
+    gp_.seed = static_cast<uint64_t>(seed_offset_) + ++search_count_;
+    const loc::Attempt attempt = loc::localizeGlobal(field_, pts, gp_, lp_);
+    const loc::GlobalResult & g = attempt.global;
     publishCandidates(g.candidates, stamp);
     if (g.candidates.empty()) {return;}
+    publishStatus(g.candidates.front().score, g.ratio, attempt.accepted, attempt.elapsed_s);
     const loc::Candidate & best = g.candidates.front();
     RCLCPP_INFO(get_logger(), "global search: best (%.2f, %.2f, %.0f deg) score %.3f, ratio %.2f, %zu modes, %d evals, %.0f ms",
       best.pose.x, best.pose.y, best.pose.th * 180 / M_PI, best.score, g.ratio, g.candidates.size(), g.evaluations,
       g.elapsed_s * 1e3);
-    if (g.ok) {
-      loc::LocalResult r = loc::refine(field_, pts, best.pose, lp_, false);
-      fix(r.pose, odom, r, stamp, "global search");
+    if (attempt.accepted) {
+      fix(attempt.fix.pose, odom, attempt.fix, stamp, "global search");
       return;
     }
     if (best.score < gp_.min_score) {
@@ -376,18 +396,18 @@ private:
     const loc::LocalResult r = loc::refine(field_, pts, pred, lp_, true);
     const bool in_gate = std::hypot(r.pose.x - pred.x, r.pose.y - pred.y) <= gate_xy_ &&
       std::abs(loc::wrapAngle(r.pose.th - pred.th)) <= gate_th_;
-    if (r.score >= track_min_score_ && in_gate) {
-      low_ = 0;
+    const loc::LossDetector::Verdict v = loss_.update(r.score, in_gate);
+    if (!v.weak) {
       setPose(r.pose, odom, r, stamp);
     } else {
-      ++low_;
       loc::LocalResult keep = r;
       keep.cov_xx = keep.cov_yy = 0.05; keep.cov_tt = 0.05;
       setPose(pred, odom, keep, stamp);           // odometry only for this scan
-      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "tracking: weak match (score %.3f, %s) - %d/%d",
-        r.score, in_gate ? "in gate" : "outside gate", low_, lost_scans_);
-      if (low_ >= lost_scans_) {
-        RCLCPP_ERROR(get_logger(), "tracking lost - re-searching globally WITHOUT moving (keeping the odometry pose)");
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "tracking: weak match (score %.3f, threshold %.3f, %s) - %d/%d",
+        r.score, v.threshold, in_gate ? "in gate" : "outside gate", v.count, v.needed);
+      if (v.lost) {
+        RCLCPP_ERROR(get_logger(), "tracking lost (score %.3f, threshold %.3f) - re-searching globally WITHOUT moving "
+          "(keeping the odometry pose)", r.score, v.threshold);
         last_global_ = 0.0;
         setState(State::LOST);
       }
@@ -406,16 +426,17 @@ private:
   void fix(const Pose2 & p, const Pose2 & odom, const loc::LocalResult & r, const rclcpp::Time & stamp, const char * why)
   {
     const bool first = !had_fix_;
-    low_ = 0;
+    const bool relocalized = state_ == State::LOST;
+    loss_.reset(r.score);
     setPose(p, odom, r, stamp);
     RCLCPP_INFO(get_logger(), "localized by %s: (%.3f, %.3f, %.1f deg) score %.3f, inliers %.0f %%", why, p.x, p.y,
       p.th * 180 / M_PI, r.score, r.inliers * 100);
     setState(State::LOCALIZED);
-    if (first && clear_on_fix_) {
+    if ((first && clear_on_fix_) || (relocalized && clear_on_reloc_)) {
       for (auto & c : clear_clients_) {
         if (c->service_is_ready()) {c->async_send_request(std::make_shared<nav2_msgs::srv::ClearEntireCostmap::Request>());}
       }
-      RCLCPP_INFO(get_logger(), "first fix: cleared the global and local costmaps");
+      RCLCPP_INFO(get_logger(), "%s: cleared the global and local costmaps", first ? "first fix" : "re-localized");
     }
   }
 
@@ -458,6 +479,17 @@ private:
     t.transform.translation.y = map_odom_.y;
     t.transform.rotation = yawQ(map_odom_.th);
     tf_bcast_->sendTransform(t);
+  }
+
+  // confidence of the latest global search, for logging (plain publisher: also readable while not active)
+  void publishStatus(double score, double ratio, bool accepted, double elapsed_s)
+  {
+    std_msgs::msg::String m;
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), "{\"score\": %.4f, \"ratio\": %.4f, \"accepted\": %s, \"search_ms\": %.2f, \"search\": %lu}",
+      score, std::min(ratio, 1e6), accepted ? "true" : "false", elapsed_s * 1e3, static_cast<unsigned long>(search_count_));
+    m.data = buf;
+    status_pub_->publish(m);
   }
 
   void publishCandidates(const std::vector<loc::Candidate> & c, const rclcpp::Time & stamp)
@@ -510,11 +542,11 @@ private:
 
   // parameters
   std::string base_frame_, odom_frame_, map_frame_;
-  bool publish_tf_{true}, clear_on_fix_{true}, spin_enabled_{true};
+  bool publish_tf_{true}, clear_on_fix_{true}, clear_on_reloc_{false}, spin_enabled_{true};
   double tf_tol_{0.5}, range_min_{0.15}, range_max_{8.0}, sigma_{0.1}, max_field_dist_{0.5}, retry_period_{2.0};
   double spin_max_{1.57}, spin_speed_{0.3}, spin_win_ratio_{1.3};
-  int spin_min_scans_{3}, max_beams_{180}, lost_scans_{15};
-  double upd_d_{0.02}, upd_a_{0.02}, upd_t_{1.0}, track_min_score_{0.2}, gate_xy_{0.3}, gate_th_{0.35};
+  int spin_min_scans_{3}, max_beams_{180};
+  double upd_d_{0.02}, upd_a_{0.02}, upd_t_{1.0}, gate_xy_{0.3}, gate_th_{0.35};
   loc::GlobalParams gp_;
   loc::LocalParams lp_;
   // state
@@ -522,7 +554,7 @@ private:
   State state_{State::WAIT_MAP};
   double last_global_{0.0};
   uint64_t search_count_{0}, track_count_{0};
-  int low_{0};
+  loc::LossDetector loss_;
   Pose2 pose_, odom_ref_, map_odom_, init_pose_, lidar_;
   std::string lidar_frame_;
   rclcpp::Time last_update_{0, 0, RCL_ROS_TIME};
@@ -538,6 +570,8 @@ private:
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::PoseArray>::SharedPtr cand_pub_;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::String>::SharedPtr state_pub_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
+  int seed_offset_{0};
   std::vector<rclcpp::Client<nav2_msgs::srv::ClearEntireCostmap>::SharedPtr> clear_clients_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;
