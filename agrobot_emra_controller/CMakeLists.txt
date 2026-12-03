@@ -19,6 +19,7 @@ find_package(nav2_util REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -39,7 +40,7 @@ target_include_directories(${PROJECT_NAME}_plugin PUBLIC
 target_link_libraries(${PROJECT_NAME}_plugin PUBLIC emra_ctrl_core)
 ament_target_dependencies(${PROJECT_NAME}_plugin PUBLIC
   rclcpp rclcpp_lifecycle nav2_core nav2_costmap_2d nav2_util pluginlib
-  geometry_msgs nav_msgs std_msgs tf2 tf2_ros tf2_geometry_msgs)
+  geometry_msgs nav_msgs sensor_msgs std_msgs tf2 tf2_ros tf2_geometry_msgs)
 pluginlib_export_plugin_description_file(nav2_core emra_controller_plugin.xml)
 
 # ---- benchmark (no ROS needed to run) ----

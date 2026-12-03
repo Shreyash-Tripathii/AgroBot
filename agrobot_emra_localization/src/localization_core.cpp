@@ -308,6 +308,59 @@ GlobalResult globalSearch(const LikelihoodField & f, const ScanPoints & scan_ful
   return res;
 }
 
+Attempt localizeGlobal(const LikelihoodField & f, const ScanPoints & scan, const GlobalParams & gp, const LocalParams & lp)
+{
+  const auto t0 = std::chrono::steady_clock::now();
+  Attempt a;
+  a.global = globalSearch(f, scan, gp);
+  if (a.global.ok) {
+    a.fix = refine(f, scan, a.global.candidates.front().pose, lp, false);
+    a.accepted = true;
+  }
+  a.elapsed_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  return a;
+}
+
+void LossDetector::configure(const LossParams & p)
+{
+  p_ = p;
+  p_.window = std::clamp(p_.window, 1, 32);
+  p_.window_count = std::clamp(p_.window_count, 1, p_.window);
+  reset(0.0);
+}
+
+void LossDetector::reset(double fix_score)
+{
+  reference_ = fix_score;
+  history_ = 0;
+  in_a_row_ = 0;
+}
+
+double LossDetector::threshold() const
+{
+  return p_.adaptive ? std::max(p_.floor, p_.ratio * reference_) : p_.min_score;
+}
+
+LossDetector::Verdict LossDetector::update(double score, bool in_gate)
+{
+  Verdict v;
+  v.threshold = threshold();
+  v.weak = score < v.threshold || !in_gate;
+  in_a_row_ = v.weak ? in_a_row_ + 1 : 0;
+  if (p_.adaptive) {
+    const uint32_t mask = p_.window >= 32 ? ~0u : (1u << p_.window) - 1u;
+    history_ = ((history_ << 1) | (v.weak ? 1u : 0u)) & mask;
+    for (uint32_t h = history_; h; h >>= 1) {v.count += static_cast<int>(h & 1u);}
+    v.needed = p_.window_count;
+    if (!v.weak) {reference_ += p_.reference_alpha * (score - reference_);}      // only healthy updates move it
+  } else {
+    v.count = in_a_row_;
+    v.needed = p_.lost_scans;
+  }
+  v.lost = v.weak && v.count >= v.needed;
+  return v;
+}
+
 std::vector<float> simulateScan(const LikelihoodField & f, const Pose2 & robot, const Pose2 & lidar_in_base,
   int n, double angle_min, double angle_inc, double max_range)
 {

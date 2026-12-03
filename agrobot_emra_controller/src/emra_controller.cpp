@@ -95,6 +95,31 @@ void EmraController::configure(
   plan_window_m_ = dbl("plan_window_m", 3.0);
   rotate_gain_ = dbl("final_rotate_gain", 2.0);
   rotate_max_w_ = dbl("final_rotate_max_w", 0.6);
+  // moving obstacles: off by default (previous behaviour)
+  nav2_util::declare_parameter_if_not_declared(node, name_ + ".dynamic_obstacles.enabled", rclcpp::ParameterValue(false));
+  nav2_util::declare_parameter_if_not_declared(
+    node, name_ + ".dynamic_obstacles.scan_topic", rclcpp::ParameterValue(std::string("scan")));
+  dyn_enabled_ = node->get_parameter(name_ + ".dynamic_obstacles.enabled").as_bool();
+  p.dyn_tail_s = dbl("dynamic_obstacles.tail_s", 2.0);
+  p.dyn_margin = dbl("dynamic_obstacles.margin_m", 0.3);
+  p.w_dynamic = dbl("dynamic_obstacles.w_dynamic", 3.0);
+  dyn_hold_stall_m_ = dbl("dynamic_obstacles.hold_stall_within_m", 2.5);
+  TrackerParams tp;
+  tp.cluster_gap = dbl("dynamic_obstacles.cluster_gap_m", tp.cluster_gap);
+  tp.max_extent = dbl("dynamic_obstacles.max_extent_m", tp.max_extent);
+  tp.max_range = dbl("dynamic_obstacles.max_range_m", tp.max_range);
+  tp.gate = dbl("dynamic_obstacles.gate_m", tp.gate);
+  tp.window_s = dbl("dynamic_obstacles.window_s", tp.window_s);
+  tp.min_speed = dbl("dynamic_obstacles.min_speed", tp.min_speed);
+  tp.min_hits = integer("dynamic_obstacles.min_hits", tp.min_hits);
+  tp.radius_pad = dbl("dynamic_obstacles.radius_pad_m", tp.radius_pad);
+  tracker_.setParams(tp);
+  if (dyn_enabled_) {
+    scan_sub_ = node->create_subscription<sensor_msgs::msg::LaserScan>(
+      node->get_parameter(name_ + ".dynamic_obstacles.scan_topic").as_string(), rclcpp::SensorDataQoS(),
+      std::bind(&EmraController::onScan, this, std::placeholders::_1));
+    moving_pub_ = node->create_publisher<nav_msgs::msg::Path>("emra_moving_obstacles", 1);
+  }
   max_v_ = p.max_v;
   core_ = std::make_unique<ControllerCore>(p);
 
@@ -105,8 +130,35 @@ void EmraController::configure(
     p.emra.time_budget_s * 1e3, p.emra.pop_size, p.horizon_s, p.num_knots);
 }
 
+void EmraController::onScan(const sensor_msgs::msg::LaserScan::SharedPtr msg)
+{
+  geometry_msgs::msg::TransformStamped tf;
+  try {
+    tf = tf_->lookupTransform(costmap_ros_->getGlobalFrameID(), msg->header.frame_id, msg->header.stamp,
+        rclcpp::Duration::from_seconds(0.05));
+  } catch (const tf2::TransformException &) {
+    return;
+  }
+  tf2::Transform T;
+  tf2::fromMsg(tf.transform, T);
+  std::vector<Vec2> pts;
+  pts.reserve(msg->ranges.size());
+  for (size_t i = 0; i < msg->ranges.size(); ++i) {
+    const float r = msg->ranges[i];
+    if (!std::isfinite(r) || r < msg->range_min || r > msg->range_max) {pts.push_back({NAN, NAN}); continue;}
+    const double a = msg->angle_min + i * msg->angle_increment;
+    const tf2::Vector3 q = T * tf2::Vector3(r * std::cos(a), r * std::sin(a), 0.0);
+    pts.push_back({q.x(), q.y()});
+  }
+  const tf2::Vector3 o = T.getOrigin();
+  std::lock_guard<std::mutex> lk(tracker_mutex_);
+  tracker_.update(rclcpp::Time(msg->header.stamp).seconds(), pts, {o.x(), o.y()});
+}
+
 void EmraController::cleanup()
 {
+  scan_sub_.reset();
+  moving_pub_.reset();
   traj_pub_.reset();
   stats_pub_.reset();
   core_.reset();
@@ -116,18 +168,21 @@ void EmraController::activate()
 {
   traj_pub_->on_activate();
   stats_pub_->on_activate();
+  if (moving_pub_) {moving_pub_->on_activate();}
 }
 
 void EmraController::deactivate()
 {
   traj_pub_->on_deactivate();
   stats_pub_->on_deactivate();
+  if (moving_pub_) {moving_pub_->on_deactivate();}
 }
 
 void EmraController::reset()
 {
   fail_count_ = 0;
   stall_since_ = -1.0;
+  aligning_ = false;
   if (core_) {core_->reset();}
 }
 
@@ -139,7 +194,7 @@ void EmraController::setPlan(const nav_msgs::msg::Path & path)
     path.poses.back().pose.position.y - global_plan_.poses.back().pose.position.y) > 0.1;
   global_plan_ = path;
   plan_idx_ = 0;
-  if (new_goal && core_) {core_->reset(); fail_count_ = 0; stall_since_ = -1.0;}
+  if (new_goal && core_) {core_->reset(); fail_count_ = 0; stall_since_ = -1.0; aligning_ = false;}
 }
 
 void EmraController::setSpeedLimit(const double & speed_limit, const bool & percentage)
@@ -212,13 +267,16 @@ geometry_msgs::msg::TwistStamped EmraController::computeVelocityCommands(
     geometry_msgs::msg::Twist vtol;
     if (goal_checker->getTolerances(ptol, vtol) && ptol.position.x > 0.0) {xy_tol = ptol.position.x;}
   }
-  if (remaining <= 0.8 * xy_tol) {
-    const tf2::Transform gl = to_cm * [&]() {
-        tf2::Transform g;
-        tf2::fromMsg(poses.back().pose, g);
-        return g;
-      }();
-    const double yaw_err = wrapAngle(tf2::getYaw(gl.getRotation()) - robot_yaw);
+  const tf2::Transform gl = to_cm * [&]() {
+      tf2::Transform g;
+      tf2::fromMsg(poses.back().pose, g);
+      return g;
+    }();
+  const double yaw_err = wrapAngle(tf2::getYaw(gl.getRotation()) - robot_yaw);
+  const double goal_dist = std::hypot(
+    gl.getOrigin().x() - pose.pose.position.x, gl.getOrigin().y() - pose.pose.position.y);
+  aligning_ = finalAlignment(aligning_, remaining, goal_dist, yaw_err, xy_tol);
+  if (aligning_) {
     double w = std::clamp(rotate_gain_ * yaw_err, -rotate_max_w_, rotate_max_w_);
     if (std::abs(w) < 0.12 && std::abs(yaw_err) > 0.04) {w = std::copysign(0.12, yaw_err);}
     cmd.twist.angular.z = w;
@@ -235,6 +293,27 @@ geometry_msgs::msg::TwistStamped EmraController::computeVelocityCommands(
   }
   core_->setPlan(local_plan_);
   core_->setRemainingDistance(remaining);
+  std::vector<MovingObstacle> moving;
+  if (dyn_enabled_) {
+    {
+      std::lock_guard<std::mutex> lk(tracker_mutex_);
+      moving = tracker_.obstacles(rclcpp::Time(pose.header.stamp).seconds());
+    }
+    core_->setMovingObstacles(moving);
+    if (moving_pub_->get_subscription_count() > 0) {
+      nav_msgs::msg::Path m;
+      m.header = pose.header;
+      m.header.frame_id = cm_frame;
+      for (const auto & o : moving) {
+        geometry_msgs::msg::PoseStamped ps;
+        ps.header = m.header;
+        ps.pose.position.x = o.x; ps.pose.position.y = o.y; ps.pose.position.z = o.r;
+        ps.pose.orientation = tf2::toMsg([&]() {tf2::Quaternion q; q.setRPY(0, 0, std::atan2(o.vy, o.vx)); return q;}());
+        m.poses.push_back(ps);
+      }
+      moving_pub_->publish(m);
+    }
+  }
   const Pose2 rob{pose.pose.position.x, pose.pose.position.y, robot_yaw};
   const CoreOutput out = core_->compute(rob, velocity.linear.x, velocity.angular.z, steadySeconds());
 
@@ -253,7 +332,10 @@ geometry_msgs::msg::TwistStamped EmraController::computeVelocityCommands(
   // Not moving although the goal is still far away (e.g. every escape is blocked): fail so the BT recovery runs
   // instead of waiting for the 10 s progress checker.
   const double now_s = steadySeconds();
-  if (std::abs(out.v) < 0.01 && std::abs(out.w) < 0.03 && remaining > 1.5 * xy_tol) {
+  // waiting for a moving obstacle to pass is not a stall
+  const bool waiting = std::any_of(moving.begin(), moving.end(), [&](const MovingObstacle & o) {
+      return std::hypot(o.x - pose.pose.position.x, o.y - pose.pose.position.y) < dyn_hold_stall_m_;});
+  if (std::abs(out.v) < 0.01 && std::abs(out.w) < 0.03 && remaining > 1.5 * xy_tol && !waiting) {
     if (stall_since_ < 0.0) {stall_since_ = now_s;}
     if (now_s - stall_since_ > stall_time_s_) {
       stall_since_ = -1.0;

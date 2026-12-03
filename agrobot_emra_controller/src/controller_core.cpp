@@ -192,6 +192,16 @@ void ControllerCore::profile(const double * knots, double v0, double w0, double 
   }
 }
 
+double ControllerCore::dynPen(const MovingObstacle & o, double t, const Pose2 & p, double rr) const
+{
+  const double ox = o.x + o.vx * t, oy = o.y + o.vy * t, ct = std::cos(p.th), st = std::sin(p.th);
+  double worst = -1e9;                       // > 0: penetration (m), < 0: clearance
+  for (int c = 0; c < 3; ++c) {
+    worst = std::max(worst, o.r + rr - std::hypot(p.x + cx_[c] * ct - ox, p.y + cx_[c] * st - oy));
+  }
+  return worst;
+}
+
 Evaluation ControllerCore::evaluate(
   const double * x, const Pose2 & robot, double v0, double w0, const Target & tg, const double * base,
   CoreOutput * out) const
@@ -206,7 +216,7 @@ Evaluation ControllerCore::evaluate(
   Pose2 p = robot;
   Projection pr = project(robot.x, robot.y, tg.idx);
   const double huber = std::max(1e-3, p_.path_huber_m);
-  double viol = 0.0, path_c = 0.0, head_c = 0.0, obst_c = 0.0;
+  double viol = 0.0, path_c = 0.0, head_c = 0.0, obst_c = 0.0, dyn_v = 0.0, dyn_c = 0.0;
   const double dt = p_.rollout_dt;
   const double rr = cr_ + p_.margin;
   // Penetration that already exists at the start pose is tolerated (pen_allow_) but must not grow; in escape mode
@@ -233,8 +243,22 @@ Evaluation ControllerCore::evaluate(
       head_c += 1.0 - std::cos(p.th - pr.tangent);
     }
     obst_c += grid_.cost01(p.x, p.y);
+    for (size_t m = 0; m < moving_.size(); ++m) {
+      const double pen = dynPen(moving_[m], (i + 1) * dt, p, rr);
+      dyn_v += std::max(0.0, pen - dyn_allow_[m]);
+      const double near = std::clamp((pen + p_.dyn_margin) / std::max(1e-3, p_.dyn_margin), 0.0, 1.0);
+      dyn_c += near * near;
+    }
     if (out) {out->traj[i + 1] = p;}
   }
+  // after the horizon the robot is assumed to stand at the end pose: a moving obstacle must not run into it either
+  const int tail = moving_.empty() ? 0 : static_cast<int>(std::lround(p_.dyn_tail_s / dt));
+  for (int j = 1; j <= tail; ++j) {
+    for (size_t m = 0; m < moving_.size(); ++m) {
+      dyn_v += std::max(0.0, dynPen(moving_[m], (N + j) * dt, p, rr) - dyn_allow_[m]);
+    }
+  }
+  if (out) {out->stats.dyn_violation = dyn_v;}
   // what is left of the plan up to the target point, measured along the plan
   const double ev = samples_.empty() ? 0.0 : std::max(0.0, tg.s - pr.s);
   const double eh = samples_.empty() ? 0.0 : wrap(p.th - pr.tangent);
@@ -249,9 +273,9 @@ Evaluation ControllerCore::evaluate(
   double rev = 0.0;
   if (escape_) {for (int k = 0; k < K; ++k) {rev += std::max(0.0, -kn[k]) / std::max(0.05, p_.escape_speed);}}
   Evaluation e;
-  e.violation = viol + (escape_ ? pen_end : 0.0);
+  e.violation = viol + (escape_ ? pen_end : 0.0) + dyn_v;
   e.cost = (escape_ ? p_.escape_pen_weight * pen_sum * dt : 0.0) + p_.escape_reverse_penalty * rev / K + p_.w_path * (path_c / N) + p_.w_path_heading * (head_c / N) + p_.w_progress * ev + p_.w_heading * eh * eh +
-    p_.w_obstacle * (obst_c / N) + p_.w_smooth * smooth / K + p_.w_change * (dcv * dcv + dcw * dcw);
+    p_.w_obstacle * (obst_c / N) + p_.w_dynamic * (dyn_c / N) + p_.w_smooth * smooth / K + p_.w_change * (dcv * dcv + dcw * dcw);
   return e;
 }
 
@@ -271,6 +295,8 @@ CoreOutput ControllerCore::compute(const Pose2 & robot, double v0, double w0, do
     pen0_[c] = d < 0 ? rr : std::max(0.0, rr - d);
     start_pen = std::max(start_pen, pen0_[c]);
   }
+  dyn_allow_.assign(moving_.size(), 0.0);
+  for (size_t m = 0; m < moving_.size(); ++m) {dyn_allow_[m] = std::max(0.0, dynPen(moving_[m], 0.0, robot, cr_ + p_.margin));}
   escape_ = start_pen > p_.escape_pen_tol;
   // normal mode: no circle may penetrate more than it already does; escape mode: a turning exit may swing a
   // circle slightly deeper for a moment (escape_slack), but the trajectory must END outside the envelope
@@ -391,9 +417,11 @@ CoreOutput ControllerCore::compute(const Pose2 & robot, double v0, double w0, do
   Evaluation fin = evaluate(bestx.data(), robot, v0, w0, tg, base.data(), &out);
   out.v = lerpKnots(kn, K, p_.horizon_s, v0, p_.apply_at_s);
   out.w = lerpKnots(kn + K, K, p_.horizon_s, w0, p_.apply_at_s);
-  out.feasible = fin.violation <= 1e-6;
+  // feasibility and the reported violation concern the static obstacles (the plugin stops / fails on those)
+  out.stats.violation = std::max(0.0, fin.violation - out.stats.dyn_violation);
+  out.feasible = out.stats.violation <= 1e-6;
+  out.stats.moving = static_cast<int>(moving_.size());
   out.stats.cost = fin.cost;
-  out.stats.violation = fin.violation;
   out.stats.iterations = r.iterations;
   out.stats.evaluations = r.evaluations;
   out.stats.t_max = r.t_max;
