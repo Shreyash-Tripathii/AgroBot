@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Single entry point for everything hardware-related on the robot RPi (the one without
-the lidar): ros2_control with the ESP32 drive/arm, the BNO085 IMU, all controllers
+the lidar): ros2_control with the ESP32 drive/arm, the BNO085 IMU, the 3 bumper ultrasonics, all controllers
 (IMU broadcasters -> heading hold -> fuzzy gain scheduler -> diff drive, plus the arm)
 and the EKF.
 
@@ -102,6 +102,8 @@ def launch_setup(context, *args, **kwargs):
     use_arm = _flag(context, 'use_arm')
     use_imu = _flag(context, 'use_imu')
     mock_imu = _flag(context, 'mock_imu')
+    use_ultrasonic = _flag(context, 'use_ultrasonic')
+    ultrasonic_port = LaunchConfiguration('ultrasonic_port').perform(context)
     use_ekf = _flag(context, 'use_ekf')
     use_moveit = _flag(context, 'moveit') and use_arm
     i2c_bus = LaunchConfiguration('i2c_bus').perform(context)
@@ -148,6 +150,8 @@ def launch_setup(context, *args, **kwargs):
         ' use_imu:=', 'true' if use_imu else 'false',
         ' mock_imu:=', 'true' if mock_imu else 'false',
         ' i2c_bus:=', i2c_bus,
+        ' use_ultrasonic:=', 'true' if use_ultrasonic else 'false',
+        ' ultrasonic_port:=', ultrasonic_port,
     ])
     robot_description = {
         'robot_description': ParameterValue(robot_description_content, value_type=str)}
@@ -175,6 +179,10 @@ def launch_setup(context, *args, **kwargs):
                                ['--controller-ros-args', '-r ~/imu:=/imu/data_game']))
         actions.append(spawner(['imu_mag_broadcaster'],
                                ['--controller-ros-args', '-r ~/imu:=/imu/data_mag']))
+    if use_ultrasonic:
+        for side in ('left', 'upper', 'right'):
+            actions.append(spawner([f'ultrasonic_{side}_broadcaster'],
+                                   ['--controller-ros-args', f'-r ~/range:=/ultrasonic/{side}']))
     # Drive chain, tail -> head, activated together so the chain is built in one switch.
     actions.append(spawner(
         ['agrobot_base_controller', 'fuzzy_gain_scheduler', 'yaw_heading_controller'],
@@ -203,6 +211,10 @@ def launch_setup(context, *args, **kwargs):
             actions.append(IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(moveit_launch),
                 launch_arguments={'use_sim_time': 'false'}.items()))
+        # MoveIt plan / execute as services for the Foxglove Arm Planner: next to move_group, on this RPi
+        if _flag(context, 'arm_commander'):
+            actions.append(Node(package='agrobot_telemetry', executable='arm_commander.py', name='arm_commander',
+                                output='log'))
     return actions
 
 
@@ -215,9 +227,15 @@ def generate_launch_description():
                               description='Include the BNO085 IMU (hardware, broadcasters, heading hold)'),
         DeclareLaunchArgument('mock_imu', default_value='false',
                               description='Replace the BNO085 with a mock sensor (bench/PC testing)'),
+        DeclareLaunchArgument('use_ultrasonic', default_value='true',
+                              description='Include the 3 bumper ultrasonic sensors (topics /ultrasonic/*)'),
+        DeclareLaunchArgument('ultrasonic_port', default_value='/dev/ttyULTRA',
+                              description='Serial port with the ultrasonic lines (virtual port from the telemetry Pi)'),
         DeclareLaunchArgument('moveit', default_value='true',
                               description='Run MoveIt move_group for the arm (needs use_arm and '
                                           'MoveIt + agrobot_moveit_config; skipped if missing)'),
+        DeclareLaunchArgument('arm_commander', default_value='true',
+                              description='Run arm_commander (Foxglove Arm Planner services) next to move_group'),
         DeclareLaunchArgument('use_ekf', default_value='true',
                               description='Start the robot_localization EKF (wheel odom + IMU)'),
         DeclareLaunchArgument('ekf_params',

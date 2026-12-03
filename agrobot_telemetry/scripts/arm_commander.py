@@ -10,6 +10,10 @@ Foxglove can call services but not actions, so this wraps move_group:
   /arm_commander/stop     std_srvs/srv/Trigger           cancels a running execution
   /arm_commander/status   std_msgs/String (latched)      idle | planning | planned | executing |
                                                           succeeded | failed: <reason>
+
+It runs on the hardware RPi next to move_group. It holds no /joint_states subscription (that 50 Hz Python
+subscriber cost ~30% of a core): the plan request starts from an empty "diff" state, i.e. wherever move_group's
+own monitored state says the arm is.
 """
 import time
 
@@ -22,7 +26,6 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from moveit_msgs.action import ExecuteTrajectory
 from moveit_msgs.msg import MoveItErrorCodes, RobotState
 from moveit_msgs.srv import GetMotionPlan
-from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
@@ -48,9 +51,6 @@ class ArmCommander(Node):
         self.plan_client = self.create_client(GetMotionPlan, '/plan_kinematic_path', callback_group=cb)
         self.exec_client = ActionClient(self, ExecuteTrajectory, '/execute_trajectory', callback_group=cb)
 
-        self.joint_state = JointState()
-        self.create_subscription(JointState, '/joint_states', self._on_js, 10, callback_group=cb)
-
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.status_pub = self.create_publisher(String, '/arm_commander/status', latched)
@@ -66,9 +66,6 @@ class ArmCommander(Node):
     def _status(self, text):
         self.get_logger().info(f'status: {text}')
         self.status_pub.publish(String(data=text))
-
-    def _on_js(self, msg):
-        self.joint_state = msg
 
     # ------------------------------------------------------------------ plan
     def _plan(self, request, response):
@@ -88,9 +85,8 @@ class ArmCommander(Node):
         if req.num_planning_attempts <= 0:
             req.num_planning_attempts = int(self.get_parameter('attempts').value)
         if not req.start_state.joint_state.name:
-            req.start_state = RobotState()
-            req.start_state.joint_state = self.joint_state
-        req.start_state.is_diff = False
+            req.start_state = RobotState()          # empty diff state = start where move_group sees the arm
+            req.start_state.is_diff = True
         if req.max_velocity_scaling_factor <= 0.0:
             req.max_velocity_scaling_factor = 0.5
         if req.max_acceleration_scaling_factor <= 0.0:

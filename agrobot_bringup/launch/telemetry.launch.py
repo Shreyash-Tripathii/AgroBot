@@ -33,7 +33,6 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Opaq
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
 from launch.substitutions import LaunchConfiguration
 
 
@@ -67,8 +66,8 @@ def generate_launch_description():
         DeclareLaunchArgument('port', default_value='8765', description='Foxglove websocket port'),
         DeclareLaunchArgument('address', default_value='0.0.0.0',
                               description='Foxglove bridge listen address (reachable from the laptop)'),
-        DeclareLaunchArgument('arm_commander', default_value='true',
-                              description='Run the plan/execute services used by the Arm Planner panel'),
+        DeclareLaunchArgument('arm_commander', default_value='false',
+                              description='Run the Arm Planner plan/execute services HERE (default: they run on the hardware RPi)'),
         DeclareLaunchArgument('monitor', default_value='true', description='Run telemetry_monitor'),
         DeclareLaunchArgument('stack', default_value='default',
                               description='default (DWB + AMCL) | emra (EMRA controller + EMRA localizer), also for the Foxglove buttons'),
