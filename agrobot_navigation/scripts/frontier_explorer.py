@@ -14,12 +14,13 @@ from collections import deque
 import math
 import sys
 
+import numpy as np
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from std_srvs.srv import Empty
 from tf2_ros import Buffer, TransformListener
 
@@ -44,8 +45,13 @@ class FrontierExplorer(Node):
         self.blacklist_radius = float(self.get_parameter('blacklist_radius_m').value)
         self.max_empty_checks = int(self.get_parameter('max_empty_checks').value)
 
-        self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Robot pose in the map frame: slam_toolbox's /pose (<1 Hz, tiny) is used while it is fresh. The TF listener
+        # (a Python subscriber to ~120 /tf messages per second: ~80% of an RPi core) is created only if /pose is
+        # missing (e.g. no slam_toolbox), so the old behaviour stays as a fallback.
+        self.tf_buffer = None
+        self.tf_listener = None
+        self.slam_pose = None            # (x, y, time in s)
+        self.pose_sub = self.create_subscription(PoseWithCovarianceStamped, '/pose', self.pose_cb, 10)
 
         self.map_msg: OccupancyGrid = None
         self.blacklist = []  # list of (x, y) failed goals
@@ -68,7 +74,18 @@ class FrontierExplorer(Node):
     def map_cb(self, msg: OccupancyGrid):
         self.map_msg = msg
 
+    def pose_cb(self, msg: PoseWithCovarianceStamped):
+        p = msg.pose.pose.position
+        self.slam_pose = (p.x, p.y, self.get_clock().now().nanoseconds / 1e9)
+
     def get_robot_xy(self):
+        if self.slam_pose is not None:
+            x, y, t = self.slam_pose
+            if self.get_clock().now().nanoseconds / 1e9 - t < 30.0:   # /pose only updates while the robot moves
+                return x, y
+        if self.tf_buffer is None:
+            self.tf_buffer = Buffer()
+            self.tf_listener = TransformListener(self.tf_buffer, self)
         try:
             t = self.tf_buffer.lookup_transform(
                 self.map_frame, self.base_frame, rclpy.time.Time()
@@ -84,78 +101,69 @@ class FrontierExplorer(Node):
         return False
 
     def find_frontiers(self, msg: OccupancyGrid):
-        """Return list of (centroid_x, centroid_y, cluster_size) in world coordinates."""
+        """Return list of (centroid_x, centroid_y, cluster_size) in world coordinates.
+
+        Same result as the original per-cell Python loops (free cell touching unknown space, with obstacle
+        clearance, 8-connected clusters, median cell as goal) but computed with numpy on the whole grid: the
+        loops took ~85% of a core on the RPi every 2 s and starved the rest of the autonomy stack."""
         w = msg.info.width
         h = msg.info.height
+        if w < 3 or h < 3 or len(msg.data) != w * h:
+            return []                                  # empty / inconsistent map message
         res = msg.info.resolution
         ox = msg.info.origin.position.x
         oy = msg.info.origin.position.y
-        data = msg.data
-
+        grid = np.asarray(msg.data, dtype=np.int16).reshape(h, w)
         clearance_cells = max(1, int(self.clearance_m / res))
 
-        def is_safe_free(cx: int, cy: int) -> bool:
-            if data[cy * w + cx] != 0:
-                return False
-            # Check obstacle clearance box
-            for dy in range(-clearance_cells, clearance_cells + 1):
-                ny = cy + dy
-                if ny < 0 or ny >= h:
-                    continue
-                row = ny * w
-                for dx in range(-clearance_cells, clearance_cells + 1):
-                    nx = cx + dx
-                    if 0 <= nx < w and data[row + nx] > 50:
-                        return False
-            return True
+        free = grid == 0
+        unknown = grid == -1
+        occupied = grid > 50
 
-        def touches_unknown(cx: int, cy: int) -> bool:
-            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                nx, ny = cx + dx, cy + dy
-                if 0 <= nx < w and 0 <= ny < h and data[ny * w + nx] == -1:
-                    return True
-            return False
+        # touches_unknown: any of the 4 neighbours is unknown (outside the map counts as not unknown)
+        touch = np.zeros((h, w), dtype=bool)
+        touch[1:, :] |= unknown[:-1, :]
+        touch[:-1, :] |= unknown[1:, :]
+        touch[:, 1:] |= unknown[:, :-1]
+        touch[:, :-1] |= unknown[:, 1:]
 
-        visited = bytearray(w * h)
+        # is_safe_free: no occupied cell inside the (2c+1)^2 box (outside the map counts as free)
+        near_occ = np.zeros((h, w), dtype=bool)
+        c = clearance_cells
+        for dy in range(-c, c + 1):
+            for dx in range(-c, c + 1):
+                ys0, ys1 = max(0, -dy), min(h, h - dy)
+                xs0, xs1 = max(0, -dx), min(w, w - dx)
+                near_occ[ys0:ys1, xs0:xs1] |= occupied[ys0 + dy:ys1 + dy, xs0 + dx:xs1 + dx]
+
+        cand = free & touch & ~near_occ
+        cand[0, :] = cand[-1, :] = False          # the original only visits cells 1 <= x < w-1, 1 <= y < h-1
+        cand[:, 0] = cand[:, -1] = False
+        ys, xs = np.nonzero(cand)
+        todo = set(zip(xs.tolist(), ys.tolist()))
+
         clusters = []
-
-        for y in range(1, h - 1):
-            for x in range(1, w - 1):
-                idx = y * w + x
-                if visited[idx] or data[idx] != 0:
-                    continue
-                if not touches_unknown(x, y) or not is_safe_free(x, y):
-                    continue
-
-                # BFS cluster expansion
-                q = deque([(x, y)])
-                visited[idx] = 1
-                cluster = []
-
-                while q:
-                    cx, cy = q.popleft()
-                    cluster.append((cx, cy))
-                    for dx in (-1, 0, 1):
-                        for dy in (-1, 0, 1):
-                            if dx == 0 and dy == 0:
-                                continue
-                            nx, ny = cx + dx, cy + dy
-                            if 1 <= nx < w - 1 and 1 <= ny < h - 1:
-                                nidx = ny * w + nx
-                                if not visited[nidx] and data[nidx] == 0:
-                                    if touches_unknown(nx, ny) and is_safe_free(nx, ny):
-                                        visited[nidx] = 1
-                                        q.append((nx, ny))
-
-                if len(cluster) >= self.min_cluster:
-                    # Pick the median cell in the cluster so the goal stays on valid free space
-                    cluster.sort()
-                    mx, my = cluster[len(cluster) // 2]
-                    wx = ox + (mx + 0.5) * res
-                    wy = oy + (my + 0.5) * res
-                    if not self.is_blacklisted(wx, wy):
-                        clusters.append((wx, wy, len(cluster)))
-
+        while todo:
+            seed = todo.pop()
+            q = deque([seed])
+            cluster = [seed]
+            while q:
+                cx, cy = q.popleft()
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        n = (cx + dx, cy + dy)
+                        if n in todo:
+                            todo.remove(n)
+                            q.append(n)
+                            cluster.append(n)
+            if len(cluster) >= self.min_cluster:
+                # Pick the median cell in the cluster so the goal stays on valid free space
+                cluster.sort()
+                mx, my = cluster[len(cluster) // 2]
+                wx = ox + (mx + 0.5) * res
+                wy = oy + (my + 0.5) * res
+                if not self.is_blacklisted(wx, wy):
+                    clusters.append((wx, wy, len(cluster)))
         return clusters
 
     def explore_tick(self):

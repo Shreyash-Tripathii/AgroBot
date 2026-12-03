@@ -36,7 +36,7 @@ AGROBOT_WS=$WS
 # CYCLONEDDS_URI=file:///home/$RUN_USER/cyclonedds.xml
 # Extra hardware.launch.py arguments (hardware RPi), e.g. "use_arm:=false mock_imu:=true"
 HARDWARE_ARGS=""
-# Extra telemetry.launch.py arguments (2nd RPi), e.g. "lidar_auto_restart:=false filter_arm:=false"
+# Extra telemetry.launch.py arguments (2nd RPi), e.g. "stack:=emra filter_arm:=false"
 TELEMETRY_ARGS=""
 EOT
 echo "created /etc/default/agrobot: set ROS_DOMAIN_ID / CYCLONEDDS_URI there to match the rest of the robot"; fi

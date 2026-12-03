@@ -14,7 +14,7 @@ Starts
   foxglove_bridge   ROS 2 <-> Foxglove websocket (topics, TF, parameters, services, /cmd_vel publish)
   arm_commander     /arm_commander/{plan,execute,stop,status}: MoveIt as services (Arm Planner panel)
   autonomy_manager  /autonomy_manager/*: start / stop autonomy.launch.py (explore, mapping, localization)
-  telemetry_monitor /diagnostics + /telemetry/* (system health, sensor rates, controller states)
+  telemetry_monitor /diagnostics: System (this computer) and controller_manager states; plots use the source topics
 """
 import os
 
@@ -49,6 +49,7 @@ def generate_launch_description():
             'use_sim_time': sim,
             'temp_warn_c': ParameterValue(LaunchConfiguration('temp_warn_c'), value_type=float),
             'temp_error_c': ParameterValue(LaunchConfiguration('temp_error_c'), value_type=float),
+            'controllers': True,        # controller_manager / hardware states (reachable over DDS from the other RPi)
         }],
         condition=IfCondition(LaunchConfiguration('monitor')),
     )
@@ -82,7 +83,7 @@ def generate_launch_description():
         DeclareLaunchArgument('address', default_value='0.0.0.0',
                               description='Listen address (0.0.0.0 = reachable from other machines)'),
         DeclareLaunchArgument('monitor', default_value='true',
-                              description='Run telemetry_monitor (/diagnostics, /telemetry/*)'),
+                              description='Run telemetry_monitor (/diagnostics: system + controller states)'),
         DeclareLaunchArgument('temp_warn_c', default_value='80.0',
                               description='CPU temperature that turns Health yellow'),
         DeclareLaunchArgument('temp_error_c', default_value='90.0',

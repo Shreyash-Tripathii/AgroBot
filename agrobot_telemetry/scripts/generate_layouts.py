@@ -32,9 +32,7 @@ TOPIC_TYPES = {
     '/camera/image_raw/compressed': 'sensor_msgs/msg/CompressedImage',
     '/camera/camera_info': 'sensor_msgs/msg/CameraInfo',
     '/arm_controller/controller_state': 'control_msgs/msg/JointTrajectoryControllerState',
-    '/telemetry/wheel_velocity': 'std_msgs/msg/Float64MultiArray',
-    '/telemetry/arm_position': 'std_msgs/msg/Float64MultiArray',
-    '/telemetry/heading_deg': 'std_msgs/msg/Float64',
+    '/joint_states': 'sensor_msgs/msg/JointState',
     '/telemetry/cpu_percent': 'std_msgs/msg/Float64',
     '/telemetry/mem_percent': 'std_msgs/msg/Float64',
     '/telemetry/cpu_temp_c': 'std_msgs/msg/Float64',
@@ -195,12 +193,12 @@ def call_service(title, service, color):
 
 def engineering():
     ids = {k: pid(*k.split(':')) for k in (
-        'Plot:wheels', 'Plot:armpos', 'Plot:odom', 'TransformTree:tf', '3D:robot',
+        'Plot:wheels', 'Plot:armpos', 'Plot:odom', 'Plot:system', 'TransformTree:tf', '3D:robot',
         'DiagnosticStatusPanel:lidar', 'Indicator:lidar', 'CallService:start', 'CallService:restart',
         'CallService:stop', 'RosOut:lidar') + AUTONOMY_KEYS}
     cfg = {
         ids['Plot:wheels']: plot('Wheel velocity (rad/s)', [
-            (n, f'/telemetry/wheel_velocity.data[{i}]') for i, n in enumerate(['FL', 'FR', 'RL', 'RR'])],
+            (n, f'/joint_states.velocity[{i + 3}]') for i, n in enumerate(['FL', 'FR', 'RL', 'RR'])],   # real robot order: 3 arm joints, then FL FR RL RR (the sim orders them differently)
             y_min=-12, y_max=12),
         ids['Plot:armpos']: plot('Arm joints: feedback vs reference (rad)', [
             ('yaw', '/arm_controller/controller_state.feedback.positions[0]'),
@@ -213,6 +211,9 @@ def engineering():
         ids['Plot:odom']: plot('EKF position (m)', [
             ('x', '/odometry/filtered.pose.pose.position.x'),
             ('y', '/odometry/filtered.pose.pose.position.y')], window=120),
+        ids['Plot:system']: plot('System (telemetry RPi)', [
+            ('CPU %', '/telemetry/cpu_percent.data'), ('memory %', '/telemetry/mem_percent.data'),
+            ('CPU temp C', '/telemetry/cpu_temp_c.data')], y_min=0, y_max=100, window=120),
         ids['TransformTree:tf']: {'foxglovePanelTitle': 'TF tree'},
         ids['3D:robot']: panel_3d_robot(),
         ids['DiagnosticStatusPanel:lidar']: {
@@ -239,7 +240,7 @@ def engineering():
                      split('column', ids['CallService:localization'], ids['CallService:auto_stop'], 50), 34)
     row1 = split('row', ids['Plot:wheels'], split('row', ids['Plot:armpos'], launcher, 50), 33)
     # TF tree spans two cells (where the two IMU plots were); EKF position stays in the third
-    row2 = split('row', ids['TransformTree:tf'], ids['Plot:odom'], 66)
+    row2 = split('row', ids['TransformTree:tf'], split('column', ids['Plot:odom'], ids['Plot:system'], 50), 66)
     buttons = split('row', ids['Indicator:lidar'],
                     split('row', ids['CallService:start'],
                           split('row', ids['CallService:restart'], ids['CallService:stop'], 50), 33), 34)
