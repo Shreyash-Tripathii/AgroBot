@@ -178,15 +178,15 @@
   <!-- ========================================== -->
   <!-- Front bumper with 3 HC-SR04 ultrasonics    -->
   <!-- ========================================== -->
-  <!-- meshes/front_bumper.stl is in mm with x = lateral, y = forward from the chassis centre, z = up, and its bottom
-       edge (z = -31) sits 5 cm above the ground. Visual / collision are rear face on the chassis front. -->
+  <!-- meshes/front_bumper.dae is generated from front_bumper.stl (the CAD export: mm, x lateral, y forward, z up) in
+       this link's frame. Its bottom edge (z = -0.031) sits 5 cm above the ground, its rear face on the chassis front. -->
   <xacro:property name="bumper_x" value="0.0013"/>
   <xacro:property name="bumper_z" value="${0.05 + 0.031 - wheel_radius - ground_clearance}"/>
 
   <link name="front_bumper_link">
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 ${-pi/2}"/>
-      <geometry><mesh filename="package://agrobot_description/meshes/front_bumper.stl" scale="0.001 0.001 0.001"/></geometry>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://agrobot_description/meshes/front_bumper.dae"/></geometry>
       <material name="bumper_grey"><color rgba="0.35 0.35 0.35 1.0"/></material>
     </visual>
     <collision>
