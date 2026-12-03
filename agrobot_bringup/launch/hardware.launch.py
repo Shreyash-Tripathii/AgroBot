@@ -203,6 +203,10 @@ def launch_setup(context, *args, **kwargs):
             actions.append(IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(moveit_launch),
                 launch_arguments={'use_sim_time': 'false'}.items()))
+        # MoveIt plan / execute as services for the Foxglove Arm Planner: next to move_group, on this RPi
+        if _flag(context, 'arm_commander'):
+            actions.append(Node(package='agrobot_telemetry', executable='arm_commander.py', name='arm_commander',
+                                output='log'))
     return actions
 
 
@@ -218,6 +222,8 @@ def generate_launch_description():
         DeclareLaunchArgument('moveit', default_value='true',
                               description='Run MoveIt move_group for the arm (needs use_arm and '
                                           'MoveIt + agrobot_moveit_config; skipped if missing)'),
+        DeclareLaunchArgument('arm_commander', default_value='true',
+                              description='Run arm_commander (Foxglove Arm Planner services) next to move_group'),
         DeclareLaunchArgument('use_ekf', default_value='true',
                               description='Start the robot_localization EKF (wheel odom + IMU)'),
         DeclareLaunchArgument('ekf_params',

@@ -3,7 +3,7 @@
     "Plot!f13863e": {
       "paths": [
         {
-          "value": "/telemetry/wheel_velocity.data[0]",
+          "value": "/joint_states.velocity[3]",
           "enabled": true,
           "timestampMethod": "receiveTime",
           "label": "FL",
@@ -12,7 +12,7 @@
           "showLine": true
         },
         {
-          "value": "/telemetry/wheel_velocity.data[1]",
+          "value": "/joint_states.velocity[4]",
           "enabled": true,
           "timestampMethod": "receiveTime",
           "label": "FR",
@@ -21,7 +21,7 @@
           "showLine": true
         },
         {
-          "value": "/telemetry/wheel_velocity.data[2]",
+          "value": "/joint_states.velocity[5]",
           "enabled": true,
           "timestampMethod": "receiveTime",
           "label": "RL",
@@ -30,7 +30,7 @@
           "showLine": true
         },
         {
-          "value": "/telemetry/wheel_velocity.data[3]",
+          "value": "/joint_states.velocity[6]",
           "enabled": true,
           "timestampMethod": "receiveTime",
           "label": "RR",
@@ -153,6 +153,49 @@
       "sidebarDimension": 240,
       "followingViewWidth": 120,
       "foxglovePanelTitle": "EKF position (m)"
+    },
+    "Plot!54b5307": {
+      "paths": [
+        {
+          "value": "/telemetry/cpu_percent.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "CPU %",
+          "color": "#4e98e2",
+          "lineSize": 2,
+          "showLine": true
+        },
+        {
+          "value": "/telemetry/mem_percent.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "memory %",
+          "color": "#f5774d",
+          "lineSize": 2,
+          "showLine": true
+        },
+        {
+          "value": "/telemetry/cpu_temp_c.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "CPU temp C",
+          "color": "#f7df71",
+          "lineSize": 2,
+          "showLine": true
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": false,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 120,
+      "foxglovePanelTitle": "System (telemetry RPi)",
+      "minYValue": 0,
+      "maxYValue": 100
     },
     "TransformTree!114d6a4": {
       "foxglovePanelTitle": "TF tree"
@@ -396,7 +439,12 @@
       "first": {
         "direction": "row",
         "first": "TransformTree!114d6a4",
-        "second": "Plot!4c21317",
+        "second": {
+          "direction": "column",
+          "first": "Plot!4c21317",
+          "second": "Plot!54b5307",
+          "splitPercentage": 50
+        },
         "splitPercentage": 66
       },
       "second": {
