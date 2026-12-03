@@ -15,6 +15,7 @@ add_library(${PROJECT_NAME} SHARED
   src/esp32_system_interface.cpp
   src/bno085_shtp.cpp
   src/bno085_sensor_interface.cpp
+  src/ultrasonic_serial_interface.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE include)
 ament_target_dependencies(${PROJECT_NAME}
@@ -40,6 +41,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_bno085_shtp test/test_bno085_shtp.cpp)
   target_include_directories(test_bno085_shtp PRIVATE include)
   target_link_libraries(test_bno085_shtp ${PROJECT_NAME})
+  ament_add_gtest(test_ultrasonic_line test/test_ultrasonic_line.cpp)
+  target_include_directories(test_ultrasonic_line PRIVATE include)
 endif()
 
 ament_export_include_directories(include)
