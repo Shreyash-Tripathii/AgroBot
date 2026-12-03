@@ -184,14 +184,3 @@ not in `~/emra_nav_results`). NOT run: T1 on the Raspberry Pi.
 - The half turn at the Env A goal stalled three of the four F1 stacks: see "Goal-approach fix".
 - Tests at v6: EMRA-C 21, EMRA-S 3, EMRA-L 10, harness 36, all passing.
 
-## Seen while testing on the stand-in (not results; watch for them)
-- EMRA-L refused to fix in the symmetric arena (ambiguous), as designed.
-- A moving cylinder timed this way can hit a robot that does not slow down early; one EMRA-C test run collided.
-
-## Known issues
-- 2026-12-02: during Shreyash's first Gazebo preflight a background stand-in test (Claude's) was running in the same ROS
-  domain, and the two clocks mixed (TF_OLD_DATA floods). Since then: one harness at a time (lock file), the stand-in uses
-  domain 81 and writes to `<out>_fake`, only processes of the own domain are cleaned up, and a block refuses to start a
-  simulator while another /clock or /scan publisher is present. That first preflight was invalid.
-- A stale `~/ros2_ws/install/agrobot_emra_planner` (old branch) makes pluginlib print "XML Document ... has no Root
-  Element" errors in every Nav2 log. Harmless. To silence: `rm -rf ~/ros2_ws/{build,install}/agrobot_emra_planner`.
