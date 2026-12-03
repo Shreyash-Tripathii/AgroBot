@@ -53,7 +53,7 @@ ultrasonic_left_broadcaster:
     radiation_type: 0          # ultrasound
     field_of_view: 0.26        # rad, HC-SR04 ~15 deg
     min_range: 0.02
-    max_range: 4.0             # no echo is published as +inf
+    max_range: 0.5             # = lower_max in the ros2_control xacro; farther / no echo is published as this
 
 ultrasonic_upper_broadcaster:
   ros__parameters:
@@ -62,7 +62,7 @@ ultrasonic_upper_broadcaster:
     radiation_type: 0          # ultrasound
     field_of_view: 0.26        # rad, HC-SR04 ~15 deg
     min_range: 0.02
-    max_range: 4.0             # no echo is published as +inf
+    max_range: 0.6             # = upper_max in the ros2_control xacro; farther / no echo is published as this
 
 ultrasonic_right_broadcaster:
   ros__parameters:
@@ -71,7 +71,7 @@ ultrasonic_right_broadcaster:
     radiation_type: 0          # ultrasound
     field_of_view: 0.26        # rad, HC-SR04 ~15 deg
     min_range: 0.02
-    max_range: 4.0             # no echo is published as +inf
+    max_range: 0.5             # = lower_max in the ros2_control xacro; farther / no echo is published as this
 
 agrobot_base_controller:
   ros__parameters:

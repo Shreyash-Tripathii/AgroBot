@@ -53,7 +53,9 @@ service — no rebuild needed.
   `/ultrasonic/{left,upper,right}` (`sensor_msgs/Range`). They read `/dev/ttyULTRA`, the virtual port fed by
   `socat` over Ethernet from the ESP32-C3 on the telemetry RPi (system services `ultra-send` / `ultra-recv`,
   UDP 192.168.50.10 → .11:5760; firmware in `agrobot_hardware/firmware_ultrasonic`). Args `use_ultrasonic`,
-  `ultrasonic_port`
+  `ultrasonic_port`. Both Nav2 stacks use them as `sonar_layer` (`RangeSensorLayer`) in both costmaps. Reach: lower 0.5 m, upper
+  0.6 m (`lower_max` / `upper_max` in the ros2_control xacro and `max_range` in `controllers.yaml`, keep equal); a
+  range at max means nothing within reach, -1 means no data
 - MoveIt `move_group` and `arm_commander` (Foxglove Arm Planner plan/execute services)
 - launch args (put in `HARDWARE_ARGS`, e.g. `"use_arm:=false mock_imu:=true"`): `use_arm`, `use_imu`, `mock_imu`,
   `moveit`, `arm_commander`, `use_ekf`, `ekf_params`, `i2c_bus`, `esp32_port`, `port_timeout`
