@@ -144,7 +144,14 @@ local_costmap:
       resolution: 0.05
       footprint: "[[0.1725, 0.1525], [0.1725, -0.1525], [-0.1725, -0.1525], [-0.1725, 0.1525]]"   # chassis polygon (0.345 x 0.305 m)
       footprint_padding: 0.0       # the polygon is the robot boundary itself (no extra padding)
-      plugins: ["obstacle_layer", "inflation_layer"]
+      plugins: ["obstacle_layer", "sonar_layer", "inflation_layer"]
+      sonar_layer:                       # bumper ultrasonics: obstacles below / above the lidar plane
+        plugin: "nav2_costmap_2d::RangeSensorLayer"
+        enabled: true
+        topics: ["/ultrasonic/left", "/ultrasonic/upper", "/ultrasonic/right"]
+        input_sensor_type: VARIABLE
+        clear_on_max_reading: true       # a reading at max_range means nothing within reach: clear the cone
+        no_readings_timeout: 0.0         # losing the sonars must not stop navigation
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
@@ -178,7 +185,14 @@ global_costmap:
       footprint_padding: 0.0       # the polygon is the robot boundary itself (no extra padding)
       resolution: 0.05
       track_unknown_space: true
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      plugins: ["static_layer", "obstacle_layer", "sonar_layer", "inflation_layer"]
+      sonar_layer:                       # bumper ultrasonics: obstacles below / above the lidar plane
+        plugin: "nav2_costmap_2d::RangeSensorLayer"
+        enabled: true
+        topics: ["/ultrasonic/left", "/ultrasonic/upper", "/ultrasonic/right"]
+        input_sensor_type: VARIABLE
+        clear_on_max_reading: true       # a reading at max_range means nothing within reach: clear the cone
+        no_readings_timeout: 0.0         # losing the sonars must not stop navigation
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true

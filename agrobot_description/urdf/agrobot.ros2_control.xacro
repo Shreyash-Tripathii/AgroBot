@@ -161,16 +161,18 @@
      /dev/ttyULTRA, the virtual port fed from the telemetry Pi over Ethernet. index_*: position of that sensor in the
      firmware's line (0..2 = its s1..s3). Left / right are the ROBOT's: s1 is on the left of someone facing the robot from
      the front, which is the robot's right; s2 is the upper sensor; s3 is the robot's left.
+     lower_max / upper_max: how far a sensor is trusted (floor echoes below, empty space above beyond that). Must equal
+     max_range of the matching broadcaster in agrobot_bringup/config/controllers.yaml.
     -->
-    <xacro:macro name="agrobot_ultrasonic_ros2_control" params="serial_port:=/dev/ttyULTRA index_right:=0 index_upper:=1 index_left:=2">
+    <xacro:macro name="agrobot_ultrasonic_ros2_control" params="serial_port:=/dev/ttyULTRA index_right:=0 index_upper:=1 index_left:=2 lower_max:=0.5 upper_max:=0.6">
     <ros2_control name="Ultrasonic" type="sensor">
     <hardware>
     <plugin>agrobot_hardware/UltrasonicSerialInterface</plugin>
     <param name="serial_port">${serial_port}</param>
     </hardware>
-    <sensor name="ultrasonic_left"><param name="index">${index_left}</param><state_interface name="range"/></sensor>
-    <sensor name="ultrasonic_upper"><param name="index">${index_upper}</param><state_interface name="range"/></sensor>
-    <sensor name="ultrasonic_right"><param name="index">${index_right}</param><state_interface name="range"/></sensor>
+    <sensor name="ultrasonic_left"><param name="index">${index_left}</param><param name="max_range">${lower_max}</param><state_interface name="range"/></sensor>
+    <sensor name="ultrasonic_upper"><param name="index">${index_upper}</param><param name="max_range">${upper_max}</param><state_interface name="range"/></sensor>
+    <sensor name="ultrasonic_right"><param name="index">${index_right}</param><param name="max_range">${lower_max}</param><state_interface name="range"/></sensor>
     </ros2_control>
     </xacro:macro>
 

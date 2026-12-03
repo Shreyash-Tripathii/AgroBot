@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 #include "agrobot_hardware/ultrasonic_line.hpp"
 
@@ -29,4 +30,12 @@ TEST(UltrasonicLine, RejectsBrokenAndForeignLines)
   EXPECT_FALSE(parse_ultrasonic_line("$US,17246,326,27", r));             // cut off
   EXPECT_FALSE(parse_ultrasonic_line("rst:0x15 (USB_UART_CHIP_RESET)", r));
   EXPECT_FALSE(parse_ultrasonic_line("", r));
+}
+
+TEST(UltrasonicLine, PublishedRangeClampsToTheUsefulReach)
+{
+  using agrobot_hardware::published_range;
+  EXPECT_DOUBLE_EQ(published_range(0.3, 0.5), 0.3);
+  EXPECT_DOUBLE_EQ(published_range(1.2, 0.5), 0.5);
+  EXPECT_DOUBLE_EQ(published_range(std::numeric_limits<double>::infinity(), 0.5), 0.5);
 }

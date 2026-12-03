@@ -1,9 +1,10 @@
 // ros2_control SensorInterface for the 3 ultrasonic sensors behind a serial port. read() only drains what is already
-// there (non-blocking), so a missing or silent port can never stall the control loop; ranges are then NaN and the port
+// there (non-blocking), so a missing or silent port can never stall the control loop; ranges are then -1 and the port
 // is reopened once a second (socat replaces the virtual port when it restarts).
 //
-// URDF: <ros2_control type="sensor">, hardware param serial_port, one <sensor> per range with param index (0..2) and
-// state interface "range". stale_timeout_s (0.5): readings older than this become NaN.
+// URDF: <ros2_control type="sensor">, hardware param serial_port, one <sensor> per range with param index (0..2),
+// optional param max_range (m; readings beyond it are published as it) and state interface "range".
+// stale_timeout_s (0.5): readings older than this become -1.
 #include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -43,8 +44,10 @@ public:
         return hardware_interface::CallbackReturn::ERROR;
       }
       index_.push_back(index);
+      const auto max = s.parameters.find("max_range");
+      max_.push_back(max == s.parameters.end() ? std::numeric_limits<double>::infinity() : std::stod(max->second));
     }
-    value_.assign(index_.size(), std::numeric_limits<double>::quiet_NaN());
+    value_.assign(index_.size(), kNoData);
     return hardware_interface::CallbackReturn::SUCCESS;
   }
 
@@ -71,7 +74,7 @@ public:
       std::array<double, 3> r{};
       while ((end = buffer_.find('\n')) != std::string::npos) {
         if (parse_ultrasonic_line(buffer_.substr(0, end), r)) {
-          for (std::size_t i = 0; i < value_.size(); ++i) {value_[i] = r[index_[i]];}
+          for (std::size_t i = 0; i < value_.size(); ++i) {value_[i] = published_range(r[index_[i]], max_[i]);}
           last_data_ = last_good_ = now;
         }
         buffer_.erase(0, end + 1);
@@ -80,7 +83,7 @@ public:
       if (now - last_data_ > 2.0) {close_port();}                    // silent: maybe the port was replaced
     }
     if (now - last_good_ > stale_s_) {
-      value_.assign(value_.size(), std::numeric_limits<double>::quiet_NaN());
+      value_.assign(value_.size(), kNoData);
     }
     return hardware_interface::return_type::OK;                      // a missing sensor never stops the robot's hardware
   }
@@ -90,7 +93,7 @@ private:
   {
     fd_ = ::open(port_.c_str(), O_RDONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd_ < 0) {
-      RCLCPP_WARN_ONCE(log_, "Cannot open %s yet; ranges are NaN until it appears.", port_.c_str());
+      RCLCPP_WARN_ONCE(log_, "Cannot open %s yet; ranges are -1 until it appears.", port_.c_str());
       return;
     }
     termios t{};
@@ -113,7 +116,7 @@ private:
   double stale_s_{0.5}, last_open_{-1e9}, last_data_{0.0}, last_good_{-1e9};
   int fd_{-1};
   std::vector<int> index_;
-  std::vector<double> value_;
+  std::vector<double> value_, max_;
 };
 
 }  // namespace agrobot_hardware

@@ -28,6 +28,15 @@ inline bool parse_ultrasonic_line(const std::string & line, std::array<double, 3
   return true;
 }
 
+// What a range is published as. Beyond max_range (incl. no echo, +inf) becomes exactly max_range = "nothing within
+// reach": Nav2's RangeSensorLayer clears its cone on that and would ignore +inf. No fresh data becomes -1, below any
+// min_range, so consumers discard it (that layer does not reject NaN).
+inline double published_range(double range_m, double max_range)
+{
+  return range_m > max_range ? max_range : range_m;
+}
+constexpr double kNoData = -1.0;
+
 }  // namespace agrobot_hardware
 
 #endif  // AGROBOT_HARDWARE__ULTRASONIC_LINE_HPP_
