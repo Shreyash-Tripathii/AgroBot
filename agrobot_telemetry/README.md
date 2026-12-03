@@ -52,8 +52,7 @@ pressed (press Shut down first if a mode is running). Boot default: `TELEMETRY_A
 (running / starting / stopped / CRASHED), the "LiDAR driver" diagnostic (port, pid, uptime, restarts,
 last exit code, last error line), the driver's live log (including what it prints while crashing, which
 never reaches `/rosout`) and **Start / Relaunch / Stop** buttons (services `/lidar_manager/{start,restart,stop}`).
-After a crash it restarts the driver by itself up to 5 times in a row, then waits for the button
-(`lidar_auto_restart:=false` to always wait). Stop is final until you press Start.
+After a crash it shows CRASHED and waits for the Relaunch button. Stop is final until you press Start.
 
 ### Arm Planner panel (MoveIt-style, custom extension)
 

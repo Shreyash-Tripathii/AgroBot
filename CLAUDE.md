@@ -24,7 +24,7 @@ Skid-steer agricultural robot, **ROS 2 Jazzy**, split over two Raspberry Pis. Th
 
 | Package | What it is |
 |---|---|
-| `agrobot_bringup` | launch files (`hardware`, `telemetry`, `laser`, `teleop`, `display`, `mapviz_display`), `lidar_manager.py`, `click_goal.py`, EKF / controller / laser-filter configs, and `service/` (systemd install + control scripts) |
+| `agrobot_bringup` | launch files (`hardware`, `telemetry`, `laser`, `teleop`, `display`, `mapviz_display`), `lidar_manager.py`, EKF / controller / laser-filter configs, and `service/` (systemd install + control scripts) |
 | `agrobot_hardware` | ros2_control hardware interface (ESP32 serial) and `firmware/` (PlatformIO, ESP32) |
 | `agrobot_controllers` | custom ros2_control controllers (base controller, fuzzy gain scheduler, yaw heading controller) |
 | `agrobot_description` | URDF/xacro (`agrobot.urdf.xacro`, arm, gazebo, ros2_control), meshes, rviz |
@@ -55,17 +55,16 @@ service — no rebuild needed.
   UDP 192.168.50.10 → .11:5760; firmware in `agrobot_hardware/firmware_ultrasonic`). Args `use_ultrasonic`,
   `ultrasonic_port`
 - MoveIt `move_group` and `arm_commander` (Foxglove Arm Planner plan/execute services)
-- `telemetry_monitor` (System / Controllers / Hardware diagnostics, cpu/mem/temp)
 - launch args (put in `HARDWARE_ARGS`, e.g. `"use_arm:=false mock_imu:=true"`): `use_arm`, `use_imu`, `mock_imu`,
   `moveit`, `arm_commander`, `use_ekf`, `ekf_params`, `i2c_bus`, `esp32_port`, `port_timeout`
 
 ### `agrobot-telemetry` (telemetry RPi) = `telemetry.launch.py autonomy:=false`
 - `lidar_manager` → starts/monitors `sllidar_node` (RPLidar on `/dev/ttyUSB0`) + `scan_to_scan_filter_chain`
-  (masks the arm out of `/scan`); restarts the driver if it dies
+  (masks the arm out of `/scan`); a crashed driver waits for the Foxglove Relaunch button
 - `foxglove_bridge` (websocket port **8765**, all interfaces)
 - `telemetry_monitor`
 - `autonomy_manager` — starts/stops `autonomy.launch.py` from Foxglove button services
-- launch args via `TELEMETRY_ARGS`: `lidar`, `port`, `address`, `arm_commander`, `monitor`, `lidar_auto_restart`,
+- launch args via `TELEMETRY_ARGS`: `lidar`, `port`, `address`, `arm_commander`, `monitor`, `stack`,
   `filter_arm`, …
 
 ## Controlling the services from the PC
@@ -92,7 +91,7 @@ cd ~/ros2_ws/src/AgroBot/agrobot_bringup/service
 
 | Argument | What starts |
 |---|---|
-| `mode:=mapping` | SLAM Toolbox + `map_autosaver` (saves a PGM/YAML pair periodically and on shutdown) |
+| `mode:=mapping` | SLAM Toolbox + `map_autosaver` (saves a PGM/YAML pair when the explorer asks and on shutdown) |
 | `explore:=true` | SLAM + Nav2 + `frontier_explorer`; saves the map and exits when finished |
 | `mode:=localization` (default) | `autonomy.launch.py`: `map_server` + AMCL + `global_localizer` (spins to localize) + Nav2. `autonomy_emra.launch.py` (same modes / args): `map_server` + EMRA localizer, no AMCL, spin only at startup if the first scan is ambiguous |
 | `map_name:=X` | name to save (mapping) / load (localization); empty = auto / latest (`maps/latest_map.txt`) |
@@ -105,6 +104,7 @@ the navigation stack (applied at the next button press): `default` = `autonomy.l
 `emra` = `autonomy_emra.launch.py` + EMRA controller + EMRA localizer:
 `ros2 param set /autonomy_manager stack emra` / `stack default`. Boot default: `TELEMETRY_ARGS="stack:=emra"`. Maps are saved to
 `agrobot_navigation/maps/` on the RPi that runs SLAM (the telemetry RPi).
+Git only tracks the two arenas used in the paper, `map_20261128_230036` (Env A) and `map_20261128_230950` (Env B).
 The robot footprint is the chassis polygon `[[0.1725, 0.1525], [0.1725, -0.1525], [-0.1725, -0.1525], [-0.1725, 0.1525]]`
 (chassis + 5 cm per side), no extra `footprint_padding`, in both costmaps of `nav2_params.yaml` and
 `nav2_params_emra.yaml`; the EMRA controller and smoother use the same boundary (smoother `safe_radius: 0.23`,
@@ -136,7 +136,6 @@ Python scripts and config need a rebuild.
 ## Other tools
 
 - `agrobot_bringup/launch/teleop.launch.py joy:=true|false` — DualShock4 (`joy` + `teleop_twist_joy`) or keyboard.
-- `agrobot_bringup/scripts/click_goal.py` — send a Nav2 goal from a lat/lon point (`/fromLL` + `navigate_to_pose`).
 - `agrobot_emra_controller/scripts/tasks/` — runbook scripts for benchmarks and sim / HIL / real trials of the EMRA controller (see its README).
 - `agrobot_hardware/firmware` — ESP32 firmware, build/flash with PlatformIO (`pio run -t upload`).
 - `ros2 control list_controllers` — on the hardware RPi, check controller states.
@@ -147,7 +146,7 @@ Python scripts and config need a rebuild.
   Foxglove shows no map. Reset the CP210x USB bridge on the telemetry RPi (it was `1-1.3`; find it with
   `grep -l ea60 /sys/bus/usb/devices/*/idProduct`) by writing its id to
   `/sys/bus/usb/drivers/usb/unbind`, waiting 2 s, then to `.../bind` (as root), or replug the lidar.
-  `lidar_manager` then restarts the driver.
+  Then press Relaunch (lidar) in Foxglove.
 - The saved map yaml uses `free_thresh: 0.25`; `map_server` therefore loads *unknown* pixels (205 → occupancy
   0.196) as **free**. A fix (`free_thresh: 0.196`) was tried and rolled back at the user's request.
 - Keep topic/stream names used by the Foxglove layouts unchanged.
