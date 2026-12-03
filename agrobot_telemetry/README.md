@@ -86,11 +86,10 @@ services Foxglove can call: `/arm_commander/plan` (GetMotionPlan with defaults f
 Studio on another machine: open a *Foxglove WebSocket* connection to `ws://<robot-ip>:8765`.
 Keep camera bandwidth low on Wi-Fi: the Image panel uses `/camera/image_raw/compressed`.
 
-`telemetry_monitor` publishes `/diagnostics` (System CPU/memory/temperature, a status per sensor
-stream with measured vs expected rate, controller states, hardware components) and fixed-order plot
-topics `/telemetry/wheel_velocity` [FL FR RL RR], `/telemetry/arm_position`, `/telemetry/heading_deg`,
-`/telemetry/cpu_percent|mem_percent|cpu_temp_c`. Temperature thresholds: `temp_warn_c:=80`,
-`temp_error_c:=90`.
+`telemetry_monitor` publishes `/diagnostics`: "System (<host>)" (CPU, memory, temperature, Pi throttle / under-voltage
+flags) and the Controllers / Hardware states. Plots read the robot's own topics (wheel speeds are
+`/joint_states.velocity[3..6]`, the real-robot joint order: 3 arm joints, then FL FR RL RR). Temperature thresholds:
+`temp_warn_c:=80`, `temp_error_c:=90`.
 
 Layouts are generated: edit `scripts/generate_layouts.py`, run it, and `--check` verifies every
 message path against the ROS message definitions.
