@@ -1,0 +1,15 @@
+# Hardware RPi: virtual serial port /dev/ttyULTRA with the ultrasonic lines from the telemetry RPi.
+#   sudo apt install socat
+#   sudo cp ultra-recv.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ultra-recv
+[Unit]
+Description=Ultrasonic virtual serial port /dev/ttyULTRA
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/socat -u UDP4-RECV:5760,bind=192.168.50.11,range=192.168.50.10/32 PTY,link=/dev/ttyULTRA,rawer,mode=660,group=dialout
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
