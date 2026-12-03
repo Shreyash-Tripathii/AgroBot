@@ -49,6 +49,11 @@ service — no rebuild needed.
   `agrobot_base_controller` + `fuzzy_gain_scheduler` + `yaw_heading_controller` (one chain), `arm_controller`,
   `arm_position_controller` (loaded inactive)
 - `ekf_filter_node` (wheel odom + IMU → `/odom`, TF `odom→base_footprint`)
+- 3 bumper ultrasonics (`agrobot_hardware/UltrasonicSerialInterface` + `range_sensor_broadcaster`) →
+  `/ultrasonic/{left,upper,right}` (`sensor_msgs/Range`). They read `/dev/ttyULTRA`, the virtual port fed by
+  `socat` over Ethernet from the ESP32-C3 on the telemetry RPi (system services `ultra-send` / `ultra-recv`,
+  UDP 192.168.50.10 → .11:5760; firmware in `agrobot_hardware/firmware_ultrasonic`). Args `use_ultrasonic`,
+  `ultrasonic_port`
 - MoveIt `move_group` and `arm_commander` (Foxglove Arm Planner plan/execute services)
 - `telemetry_monitor` (System / Controllers / Hardware diagnostics, cpu/mem/temp)
 - launch args (put in `HARDWARE_ARGS`, e.g. `"use_arm:=false mock_imu:=true"`): `use_arm`, `use_imu`, `mock_imu`,

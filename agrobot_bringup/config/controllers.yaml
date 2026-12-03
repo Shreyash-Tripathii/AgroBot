@@ -15,6 +15,16 @@ controller_manager:
     imu_mag_broadcaster:
       type: imu_sensor_broadcaster/IMUSensorBroadcaster
 
+    # Bumper ultrasonics: agrobot_hardware/UltrasonicSerialInterface -> /ultrasonic/{left,upper,right}
+    ultrasonic_left_broadcaster:
+      type: range_sensor_broadcaster/RangeSensorBroadcaster
+
+    ultrasonic_upper_broadcaster:
+      type: range_sensor_broadcaster/RangeSensorBroadcaster
+
+    ultrasonic_right_broadcaster:
+      type: range_sensor_broadcaster/RangeSensorBroadcaster
+
     # Drive chain (head -> tail):
     #   yaw_heading_controller -> fuzzy_gain_scheduler -> agrobot_base_controller -> wheels
     # The first two are chainable controllers from agrobot_controllers. They hand each other
@@ -35,6 +45,33 @@ controller_manager:
 
     arm_position_controller:
       type: forward_command_controller/ForwardCommandController
+
+ultrasonic_left_broadcaster:
+  ros__parameters:
+    sensor_name: ultrasonic_left
+    frame_id: ultrasonic_left_link
+    radiation_type: 0          # ultrasound
+    field_of_view: 0.26        # rad, HC-SR04 ~15 deg
+    min_range: 0.02
+    max_range: 4.0             # no echo is published as +inf
+
+ultrasonic_upper_broadcaster:
+  ros__parameters:
+    sensor_name: ultrasonic_upper
+    frame_id: ultrasonic_upper_link
+    radiation_type: 0          # ultrasound
+    field_of_view: 0.26        # rad, HC-SR04 ~15 deg
+    min_range: 0.02
+    max_range: 4.0             # no echo is published as +inf
+
+ultrasonic_right_broadcaster:
+  ros__parameters:
+    sensor_name: ultrasonic_right
+    frame_id: ultrasonic_right_link
+    radiation_type: 0          # ultrasound
+    field_of_view: 0.26        # rad, HC-SR04 ~15 deg
+    min_range: 0.02
+    max_range: 4.0             # no echo is published as +inf
 
 agrobot_base_controller:
   ros__parameters:

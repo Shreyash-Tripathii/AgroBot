@@ -13,4 +13,11 @@
       BNO085 IMU over Linux I2C (SHTP) with a background reader thread and GPIO reset.
     </description>
   </class>
+  <class name="agrobot_hardware/UltrasonicSerialInterface"
+         type="agrobot_hardware::UltrasonicSerialInterface"
+         base_class_type="hardware_interface::SensorInterface">
+    <description>
+      Three ultrasonic range sensors read as text lines from a (virtual) serial port.
+    </description>
+  </class>
 </library>

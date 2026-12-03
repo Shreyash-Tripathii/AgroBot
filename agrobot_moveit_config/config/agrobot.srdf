@@ -83,4 +83,5 @@
     <disable_collisions link1="front_right_wheel_link" link2="rear_left_wheel_link" reason="Adjacent"/>
     <disable_collisions link1="front_right_wheel_link" link2="rear_right_wheel_link" reason="Adjacent"/>
     <disable_collisions link1="rear_left_wheel_link" link2="rear_right_wheel_link" reason="Adjacent"/>
+    <disable_collisions link1="chassis_link" link2="front_bumper_link" reason="Adjacent"/>
 </robot>

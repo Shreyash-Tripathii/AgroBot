@@ -176,6 +176,52 @@
   </joint>
 
   <!-- ========================================== -->
+  <!-- Front bumper with 3 HC-SR04 ultrasonics    -->
+  <!-- ========================================== -->
+  <!-- meshes/front_bumper.stl is in mm with x = lateral, y = forward from the chassis centre, z = up, and its bottom
+       edge (z = -31) sits 5 cm above the ground. Visual / collision are rear face on the chassis front. -->
+  <xacro:property name="bumper_x" value="0.0013"/>
+  <xacro:property name="bumper_z" value="${0.05 + 0.031 - wheel_radius - ground_clearance}"/>
+
+  <link name="front_bumper_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 ${-pi/2}"/>
+      <geometry><mesh filename="package://agrobot_description/meshes/front_bumper.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="bumper_grey"><color rgba="0.35 0.35 0.35 1.0"/></material>
+    </visual>
+    <collision>
+      <!-- box around the part in front of the chassis face -->
+      <origin xyz="${0.1348 - bumper_x} 0 0.012" rpy="0 0 0"/>
+      <geometry><box size="0.024 0.1485 0.0865"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="${0.134 - bumper_x} 0 0.012"/>
+      <mass value="0.05"/>
+      <inertia ixx="1.2e-4" ixy="0" ixz="0" iyy="3.3e-5" iyz="0" izz="9.4e-5"/>
+    </inertial>
+  </link>
+  <joint name="front_bumper_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_bumper_link"/>
+    <origin xyz="${bumper_x} 0 ${bumper_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Sensor frames: x = beam axis, at the middle of each pair of transducer holes (16.5 mm, 26 mm apart) on the
+       front face. Lower pair: splayed 10 deg outwards, 6.25 cm above ground (ground obstacles). Upper: tilted 27.5 deg
+       up, 8.8 cm above ground (things that would hit the lidar or the upper body). -->
+  <xacro:macro name="ultrasonic_frame" params="name xyz rpy">
+    <link name="${name}"/>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="front_bumper_link"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:ultrasonic_frame name="ultrasonic_left_link"  xyz="0.1412  0.0495 -0.0185" rpy="0 0  ${radians(10)}"/>
+  <xacro:ultrasonic_frame name="ultrasonic_right_link" xyz="0.1412 -0.0495 -0.0185" rpy="0 0 ${-radians(10)}"/>
+  <xacro:ultrasonic_frame name="ultrasonic_upper_link" xyz="0.1390  0.0     0.0070" rpy="0 ${-radians(27.5)} 0"/>
+
+  <!-- ========================================== -->
   <!-- ros2_control Inclusion                     -->
   <!-- ========================================== -->
   <xacro:arg name="serial_port" default="/tmp/esp32"/>
@@ -183,6 +229,8 @@
   <xacro:arg name="use_imu" default="true"/>
   <xacro:arg name="mock_imu" default="false"/>
   <xacro:arg name="i2c_bus" default="3"/>
+  <xacro:arg name="use_ultrasonic" default="true"/>
+  <xacro:arg name="ultrasonic_port" default="/dev/ttyULTRA"/>
 
   <!-- ========================================== -->
   <!-- 3-DOF Camera Arm (optional, rear of chassis) -->
@@ -220,6 +268,9 @@
     <!-- BNO085 IMU as a ros2_control sensor (use_imu:=false to omit, mock_imu:=true for a mock) -->
     <xacro:if value="$(arg use_imu)">
       <xacro:agrobot_imu_ros2_control mock="$(arg mock_imu)" i2c_bus="$(arg i2c_bus)"/>
+    </xacro:if>
+    <xacro:if value="$(arg use_ultrasonic)">
+      <xacro:agrobot_ultrasonic_ros2_control serial_port="$(arg ultrasonic_port)"/>
     </xacro:if>
   </xacro:if>
   </xacro:unless>
