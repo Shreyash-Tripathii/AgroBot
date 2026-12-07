@@ -655,7 +655,23 @@ hardware_interface::return_type ESP32SystemInterface::write(
     cmd[i] = std::isfinite(v) ? v : 0.0f;  // NaN before first controller update
   }
 
+  float step = 0.0f;
+  for (std::size_t i = 0; i < kNumWheels; ++i) {
+    step = std::max(step, std::fabs(cmd[i] - prev_cmd_[i]));
+  }
+  max_cmd_step_ = std::max(max_cmd_step_, static_cast<double>(step));
+  if (step > 2.0f) {
+    RCLCPP_WARN_THROTTLE(
+      logger_, steady_clock_, 100,
+      "Wheel command jumped %.1f rad/s in one cycle: [%.1f %.1f %.1f %.1f] -> [%.1f %.1f %.1f %.1f]",
+      static_cast<double>(step), static_cast<double>(prev_cmd_[0]), static_cast<double>(prev_cmd_[1]),
+      static_cast<double>(prev_cmd_[2]), static_cast<double>(prev_cmd_[3]), static_cast<double>(cmd[0]),
+      static_cast<double>(cmd[1]), static_cast<double>(cmd[2]), static_cast<double>(cmd[3]));
+  }
+  prev_cmd_ = cmd;
+
   if (!send_packet(cmd)) {
+    ++write_fail_window_;
     RCLCPP_WARN_THROTTLE(logger_, steady_clock_, 1000, "Failed to write command packet.");
   }
 
@@ -874,6 +890,7 @@ void ESP32SystemInterface::send_changed_gains()
       sanitize_gain(hw_ki_[i], active_gains_[i].ki),
       sanitize_gain(hw_kd_[i], active_gains_[i].kd)};
     active_gains_[i] = candidate;
+    max_kp_sent_ = std::max(max_kp_sent_, static_cast<double>(candidate.kp));
 
     if (gains_in_sync_[i] && !gains_differ(candidate, sent_gains_[i])) {
       continue;  // unchanged since the last cycle: nothing to send
@@ -1010,7 +1027,8 @@ void ESP32SystemInterface::log_timing_summary(SteadyClock::time_point now)
   const char * fmt =
     "Timing (10 s): read max %.2f ms, write max %.2f ms, write period max %.1f ms, "
     "servo frames %lu | ESP32: up %lu s, rx pass max %u us, PID period max %.1f ms, "
-    "wd trips %u, bad ck %u, skipped %u, mutex miss %u.";
+    "wd trips %u, bad ck %u, skipped %u, mutex miss %u | host: cmd step max %.2f rad/s, kp max %.1f, "
+    "write fails %lu.";
   const auto & st = last_status_;
   if (slow) {
     RCLCPP_WARN(logger_, fmt, max_read_us_ / 1000.0, max_write_us_ / 1000.0,
@@ -1018,17 +1036,21 @@ void ESP32SystemInterface::log_timing_summary(SteadyClock::time_point now)
       static_cast<unsigned long>(st.uptime_ms / 1000), static_cast<unsigned>(st.max_pass_us),
       st.max_pid_period_us / 1000.0, static_cast<unsigned>(st.watchdog_trips),
       static_cast<unsigned>(st.rx_bad_checksum), static_cast<unsigned>(st.rx_skipped_bytes),
-      static_cast<unsigned>(st.pid_mutex_misses));
+      static_cast<unsigned>(st.pid_mutex_misses), max_cmd_step_, max_kp_sent_,
+      static_cast<unsigned long>(write_fail_window_));
   } else {
     RCLCPP_INFO(logger_, fmt, max_read_us_ / 1000.0, max_write_us_ / 1000.0,
       max_write_period_us_ / 1000.0, static_cast<unsigned long>(servo_frames_window_),
       static_cast<unsigned long>(st.uptime_ms / 1000), static_cast<unsigned>(st.max_pass_us),
       st.max_pid_period_us / 1000.0, static_cast<unsigned>(st.watchdog_trips),
       static_cast<unsigned>(st.rx_bad_checksum), static_cast<unsigned>(st.rx_skipped_bytes),
-      static_cast<unsigned>(st.pid_mutex_misses));
+      static_cast<unsigned>(st.pid_mutex_misses), max_cmd_step_, max_kp_sent_,
+      static_cast<unsigned long>(write_fail_window_));
   }
   max_read_us_ = max_write_us_ = max_write_period_us_ = 0.0;
   servo_frames_window_ = 0;
+  max_cmd_step_ = max_kp_sent_ = 0.0;
+  write_fail_window_ = 0;
 }
 
 bool ESP32SystemInterface::write_all(const uint8_t * raw, std::size_t len)

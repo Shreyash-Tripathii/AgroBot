@@ -1,0 +1,125 @@
+# Simulation profile for the OpenCV colour detector (backend: opencv). Same as the 'capsicum' profile in
+# vegetables.yaml without the green bands: in the sim world every leaf is green, so green cannot mean 'capsicum'.
+# The sim capsicums are red / orange / yellow (see worlds/ground_truth.yaml).
+default_vegetable: capsicum
+vegetables:
+  capsicum:
+    display_name: 'Capsicum (simulation: red / orange / yellow only)'
+    prompts:
+    - capsicum
+    - bell pepper
+    - sweet pepper
+    - green pepper
+    - red pepper
+    - yellow pepper
+    lab_unripe:
+    - 45.0
+    - -35.0
+    - 35.0
+    lab_ripe:
+    - 45.0
+    - 55.0
+    - 42.0
+    lab_ripe_targets:
+    - - 45.0
+      - 55.0
+      - 42.0
+    - - 78.0
+      - -4.0
+      - 68.0
+    lab_weight: 0.35
+    band_weight: 0.65
+    blemish_overripe_threshold: 0.1
+    stage_thresholds:
+      unripe: 0.38
+      turning: 0.78
+      ripe: 1.01
+    stage_labels:
+      unripe: Unripe (Green)
+      turning: Turning (Green+Red / Yellow-Green)
+      ripe: Ripe (Yellow / Red)
+      overripe: Overripe / Blemished
+    color_bands:
+      red:
+        h_ranges:
+        - - 0
+          - 9
+        - - 170
+          - 179
+        s_range:
+        - 65
+        - 255
+        v_range:
+        - 40
+        - 255
+        maturity_weight: 0.96
+        bgr_vis:
+        - 40
+        - 40
+        - 230
+      orange:
+        h_ranges:
+        - - 10
+          - 19
+        s_range:
+        - 85
+        - 255
+        v_range:
+        - 115
+        - 255
+        maturity_weight: 0.9
+        bgr_vis:
+        - 20
+        - 140
+        - 255
+      yellow:
+        h_ranges:
+        - - 20
+          - 32
+        s_range:
+        - 85
+        - 255
+        v_range:
+        - 115
+        - 255
+        maturity_weight: 0.94
+        bgr_vis:
+        - 40
+        - 220
+        - 240
+      blemish:
+        h_ranges:
+        - - 0
+          - 35
+        - - 165
+          - 179
+        s_range:
+        - 15
+        - 180
+        v_range:
+        - 10
+        - 114
+        maturity_weight: 0.0
+        is_blemish: true
+        bgr_vis:
+        - 40
+        - 45
+        - 70
+      blemish_dull:
+        h_ranges:
+        - - 0
+          - 34
+        - - 165
+          - 179
+        s_range:
+        - 15
+        - 84
+        v_range:
+        - 10
+        - 145
+        maturity_weight: 0.0
+        is_blemish: true
+        bgr_vis:
+        - 40
+        - 45
+        - 70

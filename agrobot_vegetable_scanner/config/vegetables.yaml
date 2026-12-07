@@ -1,0 +1,278 @@
+# Vegetable Color & Maturity Profiles
+# HSV values follow OpenCV uint8 conventions:
+#   H: 0..179 (2-degree steps), S: 0..255, V: 0..255
+# CIELAB values follow standard CIE L*a*b* (a*: -128..127 green->red, b*: -128..127 blue->yellow).
+
+default_vegetable: capsicum
+
+vegetables:
+  capsicum:
+    display_name: Capsicum (Bell Pepper - All Cultivars)
+    prompts:
+      - capsicum
+      - bell pepper
+      - sweet pepper
+      - green pepper
+      - red pepper
+      - yellow pepper
+    # Unripe green -> either ripe red cultivar OR ripe yellow cultivar
+    lab_unripe: [45.0, -35.0, 35.0]
+    lab_ripe: [45.0, 55.0, 42.0]
+    lab_ripe_targets:
+      - [45.0, 55.0, 42.0]   # Ripe red cultivar
+      - [78.0, -4.0, 68.0]   # Ripe yellow cultivar
+    lab_weight: 0.35
+    band_weight: 0.65
+    blemish_overripe_threshold: 0.10
+    stage_thresholds:
+      unripe: 0.38
+      turning: 0.78
+      ripe: 1.01
+    stage_labels:
+      unripe: Unripe (Green)
+      turning: Turning (Green+Red / Yellow-Green)
+      ripe: Ripe (Yellow / Red)
+      overripe: Overripe / Blemished
+    color_bands:
+      red:
+        h_ranges: [[0, 9], [170, 179]]
+        s_range: [65, 255]
+        v_range: [40, 255]
+        maturity_weight: 0.96
+        bgr_vis: [40, 40, 230]
+      orange:
+        h_ranges: [[10, 19]]
+        s_range: [85, 255]
+        v_range: [115, 255]
+        maturity_weight: 0.90
+        bgr_vis: [20, 140, 255]
+      yellow:
+        h_ranges: [[20, 32]]
+        s_range: [85, 255]
+        v_range: [115, 255]
+        maturity_weight: 0.94
+        bgr_vis: [40, 220, 240]
+      yellow_green:
+        h_ranges: [[33, 39]]
+        s_range: [40, 255]
+        v_range: [45, 255]
+        maturity_weight: 0.55
+        bgr_vis: [60, 195, 175]
+      green:
+        h_ranges: [[40, 92]]
+        s_range: [35, 255]
+        v_range: [35, 255]
+        maturity_weight: 0.15
+        bgr_vis: [60, 180, 60]
+      blemish:
+        h_ranges: [[0, 35], [165, 179]]
+        s_range: [15, 180]
+        v_range: [10, 114]
+        maturity_weight: 0.00
+        is_blemish: true
+        bgr_vis: [40, 45, 70]
+      blemish_dull:
+        h_ranges: [[0, 34], [165, 179]]
+        s_range: [15, 84]
+        v_range: [10, 145]
+        maturity_weight: 0.00
+        is_blemish: true
+        bgr_vis: [40, 45, 70]
+
+  capsicum_red:
+    display_name: "Capsicum (Red Cultivar: Green -> Green+Red -> Red)"
+    prompts:
+      - capsicum
+      - bell pepper
+      - red pepper
+      - green pepper
+    lab_unripe: [45.0, -35.0, 35.0]
+    lab_ripe: [45.0, 55.0, 42.0]
+    lab_weight: 0.35
+    band_weight: 0.65
+    blemish_overripe_threshold: 0.10
+    stage_thresholds:
+      unripe: 0.38
+      turning: 0.78
+      ripe: 1.01
+    stage_labels:
+      unripe: Unripe (Green)
+      turning: Turning (Green with Red Patches)
+      ripe: Ripe (Red)
+      overripe: Overripe / Blemished
+    color_bands:
+      red:
+        h_ranges: [[0, 9], [170, 179]]
+        s_range: [65, 255]
+        v_range: [40, 255]
+        maturity_weight: 0.96
+        bgr_vis: [40, 40, 230]
+      green:
+        h_ranges: [[35, 92]]
+        s_range: [35, 255]
+        v_range: [35, 255]
+        maturity_weight: 0.15
+        bgr_vis: [60, 180, 60]
+      blemish:
+        h_ranges: [[0, 35], [165, 179]]
+        s_range: [15, 180]
+        v_range: [10, 114]
+        maturity_weight: 0.00
+        is_blemish: true
+        bgr_vis: [40, 45, 70]
+      blemish_dull:
+        h_ranges: [[0, 34], [165, 179]]
+        s_range: [15, 84]
+        v_range: [10, 145]
+        maturity_weight: 0.00
+        is_blemish: true
+        bgr_vis: [40, 45, 70]
+
+  capsicum_yellow:
+    display_name: "Capsicum (Yellow Cultivar: Green -> Yellow-Green -> Yellow)"
+    prompts:
+      - capsicum
+      - bell pepper
+      - yellow pepper
+      - green pepper
+    lab_unripe: [45.0, -35.0, 35.0]
+    lab_ripe: [78.0, -4.0, 68.0]
+    lab_weight: 0.35
+    band_weight: 0.65
+    blemish_overripe_threshold: 0.10
+    stage_thresholds:
+      unripe: 0.38
+      turning: 0.78
+      ripe: 1.01
+    stage_labels:
+      unripe: Unripe (Green)
+      turning: Turning (Yellow-Green)
+      ripe: Ripe (Yellow)
+      overripe: Overripe / Blemished
+    color_bands:
+      yellow:
+        h_ranges: [[18, 32]]
+        s_range: [80, 255]
+        v_range: [110, 255]
+        maturity_weight: 0.95
+        bgr_vis: [40, 220, 240]
+      yellow_green:
+        h_ranges: [[33, 41]]
+        s_range: [40, 255]
+        v_range: [45, 255]
+        maturity_weight: 0.55
+        bgr_vis: [60, 195, 175]
+      green:
+        h_ranges: [[42, 92]]
+        s_range: [35, 255]
+        v_range: [35, 255]
+        maturity_weight: 0.15
+        bgr_vis: [60, 180, 60]
+      blemish:
+        h_ranges: [[0, 35], [165, 179]]
+        s_range: [15, 180]
+        v_range: [10, 114]
+        maturity_weight: 0.00
+        is_blemish: true
+        bgr_vis: [40, 45, 70]
+      blemish_dull:
+        h_ranges: [[0, 34], [165, 179]]
+        s_range: [15, 84]
+        v_range: [10, 145]
+        maturity_weight: 0.00
+        is_blemish: true
+        bgr_vis: [40, 45, 70]
+
+  tomato:
+    display_name: Tomato
+    prompts:
+      - tomato
+      - cherry tomato
+    lab_unripe: [55.0, -28.0, 32.0]
+    lab_ripe: [42.0, 52.0, 36.0]
+    lab_weight: 0.35
+    band_weight: 0.65
+    blemish_overripe_threshold: 0.20
+    stage_thresholds:
+      unripe: 0.38
+      turning: 0.72
+      ripe: 1.01
+    stage_labels:
+      unripe: Unripe (Green)
+      turning: Turning (Breaker/Pink)
+      ripe: Ripe (Red)
+      overripe: Overripe / Blemished
+    color_bands:
+      green:
+        h_ranges: [[35, 90]]
+        s_range: [35, 255]
+        v_range: [35, 255]
+        maturity_weight: 0.15
+        bgr_vis: [60, 180, 60]
+      yellow_orange:
+        h_ranges: [[12, 34]]
+        s_range: [45, 255]
+        v_range: [50, 255]
+        maturity_weight: 0.58
+        bgr_vis: [30, 175, 245]
+      red:
+        h_ranges: [[0, 11], [168, 179]]
+        s_range: [55, 255]
+        v_range: [40, 255]
+        maturity_weight: 0.95
+        bgr_vis: [40, 40, 230]
+      blemish:
+        h_ranges: [[0, 30], [165, 179]]
+        s_range: [15, 130]
+        v_range: [15, 48]
+        maturity_weight: 1.00
+        is_blemish: true
+        bgr_vis: [45, 65, 105]
+
+  chili:
+    display_name: Chili Pepper
+    prompts:
+      - chili pepper
+      - jalapeno
+      - red chili
+      - green chili
+    lab_unripe: [42.0, -30.0, 28.0]
+    lab_ripe: [38.0, 52.0, 34.0]
+    lab_weight: 0.35
+    band_weight: 0.65
+    blemish_overripe_threshold: 0.25
+    stage_thresholds:
+      unripe: 0.40
+      turning: 0.78
+      ripe: 1.01
+    stage_labels:
+      unripe: Unripe (Green)
+      turning: Turning (Orange/Yellow)
+      ripe: Ripe (Red)
+      overripe: Overripe / Dried
+    color_bands:
+      green:
+        h_ranges: [[35, 92]]
+        s_range: [35, 255]
+        v_range: [30, 255]
+        maturity_weight: 0.22
+        bgr_vis: [60, 180, 60]
+      yellow_orange:
+        h_ranges: [[10, 34]]
+        s_range: [55, 255]
+        v_range: [50, 255]
+        maturity_weight: 0.65
+        bgr_vis: [25, 160, 250]
+      red:
+        h_ranges: [[0, 9], [168, 179]]
+        s_range: [55, 255]
+        v_range: [35, 255]
+        maturity_weight: 0.96
+        bgr_vis: [40, 40, 230]
+      blemish:
+        h_ranges: [[0, 28], [165, 179]]
+        s_range: [15, 120]
+        v_range: [12, 42]
+        maturity_weight: 1.00
+        is_blemish: true
+        bgr_vis: [45, 65, 105]

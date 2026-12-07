@@ -270,6 +270,11 @@ private:
   double max_write_us_{0.0};
   double max_write_period_us_{0.0};
   uint32_t servo_frames_window_{0};
+  // Diagnostics of what the host sends: largest cycle-to-cycle jump of a wheel command and highest kp sent
+  std::array<float, kNumWheels> prev_cmd_{};
+  double max_cmd_step_{0.0};
+  double max_kp_sent_{0.0};
+  uint32_t write_fail_window_{0};
   bool have_last_write_{false};
   SteadyClock::time_point last_write_time_{};
   SteadyClock::time_point last_summary_time_{};
