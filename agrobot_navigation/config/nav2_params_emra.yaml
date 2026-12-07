@@ -356,6 +356,8 @@ emra_localizer:
     range_max: 8.0                   # RPLidar ~8.5 m in practice
     sigma_hit: 0.1                   # likelihood field width (m)
     max_field_dist: 0.5
+    deskew: true                     # correct each beam for the motion during the 0.2 s sweep (turning skews the scan)
+    scan_time_reversed: true         # sllidar_ros2 publishes the beams last-measured first (confirmed on a recorded run)
     global:
       screen_xy_step: 0.2            # stratified initial population over free space
       screen_th_step_deg: 10.0
@@ -376,7 +378,9 @@ emra_localizer:
       window_th: 0.17
       pop: 16
       iters: 25
-      prior_weight: 0.05             # odometry prior: keeps long walls / open spaces from sliding
+      prior_weight: 0.25             # odometry prior: keeps long walls / open spaces from sliding (0.05 jittered)
+      min_improvement: 0.005         # apply a correction only if it fits the scan this much better than odometry ...
+      blend: 0.3                     # ... and then 30 % of the way per scan (scan-to-scan noise suppression)
       prior_sigma_xy: 0.15
       prior_sigma_th: 0.20
       update_min_d: 0.02

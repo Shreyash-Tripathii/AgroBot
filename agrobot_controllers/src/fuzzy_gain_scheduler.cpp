@@ -57,6 +57,9 @@ controller_interface::CallbackReturn FuzzyGainScheduler::on_init()
     auto_declare<double>("lpf_alpha", 0.75);
     auto_declare<double>("gain_deadzone", 0.15);      // prevents serial micro-chatter
     auto_declare<double>("turn_threshold", 0.15);     // |w| above this enables the fuzzy boost
+    // ... and so does a wheel this far off its target (rad/s) even when driving straight: a stalled
+    // wheel (needs more effort to break free) or an overshooting one (wound-up integral to unwind)
+    auto_declare<double>("gate_bypass_error", 1.0);
     auto fill = [&](double v) {return std::vector<double>(4, v);};
     auto_declare<std::vector<double>>("kp_min", fill(1.5));
     auto_declare<std::vector<double>>("kp_max", fill(18.0));
@@ -112,6 +115,7 @@ controller_interface::CallbackReturn FuzzyGainScheduler::on_configure(
   lpf_alpha_ = node->get_parameter("lpf_alpha").as_double();
   deadzone_ = node->get_parameter("gain_deadzone").as_double();
   turn_threshold_ = node->get_parameter("turn_threshold").as_double();
+  gate_bypass_error_ = node->get_parameter("gate_bypass_error").as_double();
   kp_min_ = node->get_parameter("kp_min").as_double_array();
   kp_max_ = node->get_parameter("kp_max").as_double_array();
   ki_min_ = node->get_parameter("ki_min").as_double_array();
@@ -218,7 +222,7 @@ void FuzzyGainScheduler::tick(double v, double w, double dt)
   const double left_target = (v - w * half_track_) / wheel_radius_;
   const double right_target = (v + w * half_track_) / wheel_radius_;
 
-  // Turn-intent gate: protects straight-line cruising from fuzzy bursts
+  // Turn-intent gate: protects straight-line cruising from fuzzy bursts (small errors only, see below)
   const bool is_turning = std::fabs(w) > turn_threshold_;
   const double dt_safe = std::max(0.001, dt);
   bool requires_publish = false;
@@ -230,7 +234,9 @@ void FuzzyGainScheduler::tick(double v, double w, double dt)
     const double de = (e - prev_error_[i]) / dt_safe;
     prev_error_[i] = e;
 
-    const double boost = is_turning ? fuzzy_boost(e, de) : 0.0;
+    // Large error = stalled or runaway wheel: boost even when driving straight
+    const bool gated = is_turning || e >= gate_bypass_error_;
+    const double boost = gated ? fuzzy_boost(e, de) : 0.0;
     const double raw_kp = kp_min_[i] + boost * (kp_max_[i] - kp_min_[i]);
     const double raw_ki = ki_min_[i] + boost * (ki_max_[i] - ki_min_[i]);
     const double raw_kd = kd_min_[i] + boost * (kd_max_[i] - kd_min_[i]);

@@ -157,7 +157,8 @@ fuzzy_gain_scheduler:
     schedule_rate_hz: 5.0
     lpf_alpha: 0.75
     gain_deadzone: 0.15
-    turn_threshold: 0.15          # rad/s: the fuzzy boost only acts while turning
+    turn_threshold: 0.15          # rad/s: the fuzzy boost acts while turning ...
+    gate_bypass_error: 1.0        # ... or when a wheel is this far (rad/s) off target: stalled / overshooting
     kp_min: [1.5, 1.5, 1.5, 1.5]
     kp_max: [18.0, 18.0, 18.0, 18.0]
     ki_min: [0.5, 0.5, 0.5, 0.5]

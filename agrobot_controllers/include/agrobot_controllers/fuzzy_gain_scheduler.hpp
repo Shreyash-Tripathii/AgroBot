@@ -57,6 +57,7 @@ private:
   double lpf_alpha_{0.75};
   double deadzone_{0.15};
   double turn_threshold_{0.15};
+  double gate_bypass_error_{1.0};
   std::vector<double> kp_min_, kp_max_, ki_min_, ki_max_, kd_min_, kd_max_;
 
   // state (per wheel)

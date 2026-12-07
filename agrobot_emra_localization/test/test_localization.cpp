@@ -199,6 +199,29 @@ TEST(Loss, NoticesAKidnapDuringTracking)
   EXPECT_EQ(adaptive_found, 4);
 }
 
+// A scan taken while turning (0.25 rad over the sweep, beams measured last index first like sllidar_ros2) fits the map
+// at the scan-start pose only after de-skew with the right beam order.
+TEST(Scan, DeskewUndoesTheTurnDuringTheSweep)
+{
+  const LikelihoodField f = fieldOf(boxMap(7.0, 5.0, {{{1.0, 3.5, 1.6, 4.2}}, {{4.5, 0.0, 5.0, 1.6}}, {{5.8, 3.0, 7.0, 3.3}}}));
+  const Pose2 start{3.0, 2.4, 0.4}, motion{0.03, 0.0, 0.25};
+  const int n = 360;
+  const double amin = -M_PI, ainc = 2 * M_PI / n;
+  std::vector<float> r(n);
+  for (int i = 0; i < n; ++i) {
+    const double frac = 1.0 - static_cast<double>(i) / (n - 1);          // time order reversed
+    const Pose2 at = compose(start, Pose2{frac * motion.x, frac * motion.y, frac * motion.th});
+    r[i] = simulateScan(f, at, kLidar, n, amin, ainc, 8.0)[i];
+  }
+  const double raw = f.score(start, makeScanPoints(r.data(), n, amin, ainc, 0.15, 8.0, kLidar, 180));
+  const double right = f.score(start, makeScanPoints(r.data(), n, amin, ainc, 0.15, 8.0, kLidar, 180, motion, true));
+  const double wrong = f.score(start, makeScanPoints(r.data(), n, amin, ainc, 0.15, 8.0, kLidar, 180, motion, false));
+  printf("deskew: raw %.3f, right order %.3f, wrong order %.3f\n", raw, right, wrong);
+  EXPECT_GT(right, 0.95);
+  EXPECT_GT(right, raw + 0.1);
+  EXPECT_LT(wrong, right);
+}
+
 int main(int argc, char ** argv)
 {
   testing::InitGoogleTest(&argc, argv);
