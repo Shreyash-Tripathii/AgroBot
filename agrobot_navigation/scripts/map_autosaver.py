@@ -144,21 +144,22 @@ def main(args=None):
     rclpy.init(args=args)
     node = MapAutosaver()
 
+    stop = []
+
     def sig_handler(signum, frame):
-        node.get_logger().info('Exit signal caught — saving map before shutdown...')
-        node.write_map_to_disk()
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
-        sys.exit(0)
+        stop.append(signum)
 
     signal.signal(signal.SIGINT, sig_handler)
     signal.signal(signal.SIGTERM, sig_handler)
 
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+        # poll instead of rclpy.spin(): a handler only runs when the wait returns, which it would not if /map stopped
+        while rclpy.ok() and not stop:
+            rclpy.spin_once(node, timeout_sec=0.5)
+        if stop:
+            node.get_logger().info('Exit signal caught — saving map before shutdown...')
+            node.write_map_to_disk()
+            node.saved_once = True
     finally:
         if not node.saved_once:
             node.write_map_to_disk()

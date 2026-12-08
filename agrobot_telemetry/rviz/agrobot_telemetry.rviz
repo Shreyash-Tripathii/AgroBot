@@ -196,6 +196,40 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /global_costmap/costmap
       Use Timestamp: false
+    - Class: rviz_default_plugins/Map
+      Name: Voxel obstacles (/voxel_obstacles)
+      Enabled: false
+      Value: false
+      Alpha: 0.6
+      Color Scheme: costmap
+      Draw Behind: false
+      Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /voxel_obstacles
+      Use Timestamp: false
+    - Class: rviz_default_plugins/PointCloud2
+      Name: 3D voxel map (/voxel_map/cloud)
+      Enabled: false
+      Value: false
+      Alpha: 1
+      Color Transformer: RGB8
+      Position Transformer: XYZ
+      Selectable: false
+      Size (Pixels): 3
+      Size (m): 0.02
+      Style: Boxes
+      Use Fixed Frame: true
+      Use rainbow: true
+      Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /voxel_map/cloud
     - Class: rviz_default_plugins/Path
       Name: Global plan
       Enabled: true

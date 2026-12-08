@@ -20,6 +20,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_voxels test/test_voxels.py)
   ament_add_pytest_test(test_gt_eval test/test_gt_eval.py)
   ament_add_pytest_test(test_bag_io test/test_bag_io.py)
+  ament_add_pytest_test(test_survey test/test_survey.py)
 endif()
 
 ament_package()

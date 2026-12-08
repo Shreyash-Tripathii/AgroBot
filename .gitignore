@@ -1,9 +1,23 @@
-
 .pio/
 graphify-out/
+
 # Python bytecode
 __pycache__/
 *.py[cod]
 
-# Autosaved sim maps and 3D survey/bag outputs
+# colcon / editor / local tooling
+build/
+install/
+log/
+node_modules/
+.claude/
+CLAUDE.local.md
+
+# Recorded data and generated maps: sim maps, 3D survey folders (bag, voxels, clouds), bags, local databases
 agrobot_navigation/maps/sim/map_*
+*_3d/
+*.mcap
+*.db3
+*.ply
+*.npz
+*.log

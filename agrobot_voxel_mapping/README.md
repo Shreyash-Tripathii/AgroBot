@@ -25,28 +25,35 @@ survey run ──► bag ──► build_voxel_map.py ──► voxels.npz ─�
    (once per frame); a voxel is occupied with log-odds > 0.85 **and** ≥ 2 hits (a depth outlier in one frame is not
    enough).
 
-## Use
+## Use: four commands (simulation)
 ```bash
-# 1. survey (simulation): drive the rows with the scanner, record a bag (EMRA stack)
-ros2 launch agrobot_vegetable_scanner sim_validation.launch.py stack:=emra record:=true gui:=false foxglove:=false
-#    -> ~/agrobot_voxel_surveys/survey_<time>/
+# 1. the robot in Gazebo (rviz:=true opens RViz with MotionPlanning: drag the arm, plan, drive from the Nav2 panel)
+ros2 launch agrobot_gazebo sim.launch.py world:=agricultural_row rviz:=true [gui:=false]
 
-# 2. build the map (PC)
-ros2 run agrobot_voxel_mapping build_voxel_map.py ~/agrobot_voxel_surveys/survey_<time> [--poses tf|gt]
-#    -> .../voxel_map_survey_<time>/{voxels.npz, cloud.ply, build_report.json}
+# 2. mapping WITH recording: slam_toolbox builds the map (no EMRA localizer here) while the camera, TF and joints are recorded
+ros2 launch agrobot_navigation autonomy_emra.launch.py mode:=mapping sim:=true record:=true
+#    drive (teleop, RViz) and move the arm; Ctrl-C saves   maps/sim/map_<time>.{pgm,yaml}   and   maps/sim/map_<time>_3d/{bag, params, survey_info.yaml}
 
-# 3. score it against the simulation ground truth (worlds/gt_geometry.yaml)
-ros2 run agrobot_voxel_mapping evaluate_map.py ~/agrobot_voxel_surveys/voxel_map_survey_<time>
+# 3. offline analysis (PC): picks the newest <map>_3d survey by itself
+ros2 run agrobot_voxel_mapping build_voxel_map.py            #  -> map_<time>_3d/{voxels.npz, cloud.ply, build_report.json}
 
-# 4. use it
-ros2 launch agrobot_navigation autonomy_emra.launch.py mode:=localization voxel_map:=<map dir> ...   # or autonomy.launch.py
-ros2 launch agrobot_voxel_mapping voxel_map_server.launch.py map:=<map dir>                          # MoveIt + Foxglove only
+# 4. use it: the latest map + its voxel layer (no layer found -> big red warning, default EMRA localization)
+ros2 launch agrobot_navigation autonomy_emra.launch.py mode:=localization sim:=true voxel:=true initial_pose:=0,0,0
 ```
-`voxel_map:=` adds `config/nav2_voxel_layer.yaml` to both costmaps (a `StaticLayer` on `/voxel_obstacles` with
+Drop `sim:=true` (and `rviz`) on the real robot; the same names apply to `autonomy.launch.py` (DWB + AMCL). `map_name:=X`
+chooses another map in 2 and 4 (the survey always sits beside the map). In the agricultural_row world give the start pose
+(`initial_pose:=` for the EMRA stack, plus `global_localize:=false` for `autonomy.launch.py`): the lane looks the same
+along its length, so a global search from one scan is ambiguous. `build_voxel_map.py` also takes a survey
+directory or a bag explicitly. Score against the simulation ground truth: `ros2 run agrobot_voxel_mapping evaluate_map.py <map>_3d`.
+Other ways in: `sim_validation.launch.py ... record:=true` (scripted survey, bag in `~/agrobot_voxel_surveys/`),
+`voxel_map:=<dir>` (explicit layer, any mode that localizes), `voxel_map_server.launch.py map:=<dir>` (MoveIt + Foxglove only).
+
+`voxel:=true` / `voxel_map:=` add `config/nav2_voxel_layer.yaml` to both costmaps (a `StaticLayer` on `/voxel_obstacles` with
 `use_maximum`, obstacles only; the grid is published on exactly the geometry of `/map`, because a second StaticLayer of
-another size makes Nav2 resize the costmap and the first layer's map is lost) and starts `voxel_map_server`, which also sends the voxels within 0.6 m of the robot to
+another size makes Nav2 resize the costmap and the first layer's map is lost) and start `voxel_map_server`, which also sends the voxels within 0.6 m of the robot to
 MoveIt as the collision object `voxel_map` (merged into boxes; re-sent when the robot moves 5 cm or turns 3 deg, because MoveIt fixes an object in its planning frame when it is added). Without
-`voxel_map:=` nothing changes. The 3D cloud is in the crop-scanner Foxglove layout (`/voxel_map/cloud`).
+them nothing changes. The 3D cloud is in the crop-scanner Foxglove layout (`/voxel_map/cloud`). Each voxel carries the mean
+camera colour of the pixels that hit it (`rgb` in `voxels.npz` / `cloud.ply`; maps built earlier have none and are coloured by height).
 
 `--poses gt` (simulation) uses the true camera poses instead of the EMRA ones, to tell stereo error from localisation
 error.

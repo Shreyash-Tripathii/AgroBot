@@ -18,6 +18,7 @@ Unified master launch file for agrobot_navigation:
 
 import os
 import glob
+import shutil
 from datetime import datetime
 
 from ament_index_python.packages import get_package_share_directory
@@ -25,6 +26,7 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     EmitEvent,
+    ExecuteProcess,
     IncludeLaunchDescription,
     LogInfo,
     OpaqueFunction,
@@ -41,11 +43,10 @@ from launch_ros.actions import Node
 def resolve_maps_directory(pkg_name: str = 'agrobot_navigation') -> str:
     share_dir = get_package_share_directory(pkg_name)
     ws_root = os.path.abspath(os.path.join(share_dir, '..', '..', '..', '..'))
-    src_candidates = glob.glob(
-        os.path.join(ws_root, 'src', '**', pkg_name), recursive=True
-    )
+    src_candidates = [p for p in glob.glob(os.path.join(ws_root, 'src', '**', pkg_name), recursive=True)
+                      if 'backup' not in p.lower()]
     if src_candidates:
-        maps_dir = os.path.join(src_candidates[0], 'maps')
+        maps_dir = os.path.join(min(src_candidates, key=len), 'maps')
     else:
         maps_dir = os.path.join(share_dir, 'maps')
 
@@ -204,18 +205,6 @@ def launch_setup(context, *args, **kwargs):
 
     actions = []
 
-<<<<<<< HEAD
-=======
-    # optional 3D voxel map (agrobot_voxel_mapping): its obstacle footprint is added to both costmaps, and the map is
-    # served to MoveIt / Foxglove. Empty (default) = nothing changes.
-    voxel_map = os.path.expanduser(LaunchConfiguration('voxel_map').perform(context).strip())
-    if voxel_map and mode == 'localization':
-        nav2_files.append(os.path.join(get_package_share_directory('agrobot_voxel_mapping'), 'config',
-                                       'nav2_voxel_layer.yaml'))
-        actions.append(Node(package='agrobot_voxel_mapping', executable='voxel_map_server.py', name='voxel_map_server',
-                            output='screen', parameters=[{'map': voxel_map, 'use_sim_time': use_sim_time}]))
-
->>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
     # =========================================================================
     # MODE A: MAPPING (Manual or Autonomous Exploration)
     # =========================================================================
@@ -236,6 +225,22 @@ def launch_setup(context, *args, **kwargs):
                     f"Map will be saved to: {map_save_prefix}.yaml/.pgm"
             )
         )
+
+        if LaunchConfiguration('record').perform(context).strip().lower() in ('true', '1', 'yes'):
+            # 3D survey beside the map: <name>_3d/{bag, params, survey_info.yaml}; build it with build_voxel_map.py
+            sdir = os.path.join(maps_dir, clean_name + '_3d')
+            os.makedirs(os.path.join(sdir, 'params'), exist_ok=True)
+            for p in [slam_params_path] + [x for x in nav2_files if isinstance(x, str)]:
+                shutil.copy(p, os.path.join(sdir, 'params'))
+            with open(os.path.join(sdir, 'survey_info.yaml'), 'w', encoding='utf-8') as fh:
+                fh.write(f"map: {clean_name}\nstarted: {datetime.now().isoformat(timespec='seconds')}\n"
+                         f"sim: {sim}\nlaunch: {os.path.basename(__file__)}\n")
+            actions.append(LogInfo(msg=f"[Autonomy] RECORDING survey bag to {sdir}/bag"))
+            actions.append(ExecuteProcess(
+                cmd=['ros2', 'bag', 'record', '-o', os.path.join(sdir, 'bag')] + (['--use-sim-time'] if use_sim_time else [])
+                    + ['/camera/image_raw/compressed', '/camera/camera_info', '/tf', '/tf_static', '/joint_states']
+                    + (['/ground_truth/poses'] if sim else []),
+                output='log'))
 
         slam_launch = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -352,6 +357,25 @@ def launch_setup(context, *args, **kwargs):
             ),
         ]
 
+        # 3D voxel layer: voxel_map:=<dir> explicitly, or voxel:=true -> the survey beside the chosen map
+        voxel_map = os.path.expanduser(LaunchConfiguration('voxel_map').perform(context).strip())
+        if not voxel_map and LaunchConfiguration('voxel').perform(context).strip().lower() in ('true', '1', 'yes'):
+            from agrobot_voxel_mapping.survey import red_banner, survey_dir
+            sd = survey_dir(map_yaml_path)
+            if os.path.isfile(os.path.join(sd, 'voxels.npz')):
+                voxel_map = sd
+            else:
+                red_banner(['NO VOXEL LAYER FOUND', f'for map {os.path.basename(map_yaml_path)}',
+                            'run build_voxel_map.py after a mapping run with record:=true',
+                            'continuing with the default localization setup (no voxel layer)'])
+        if voxel_map:
+            actions.append(LogInfo(msg=f"[Autonomy] 3D voxel layer: {voxel_map}"))
+            nav2_files.append(os.path.join(get_package_share_directory('agrobot_voxel_mapping'), 'config',
+                                           'nav2_voxel_layer.yaml'))
+            actions.append(Node(package='agrobot_voxel_mapping', executable='voxel_map_server.py',
+                                name='voxel_map_server', output='screen',
+                                parameters=[{'map': voxel_map, 'use_sim_time': use_sim_time}]))
+
         actions.extend(localization_nodes)
         actions.extend(build_nav2_core_nodes(nav2_files, use_sim_time))
 
@@ -403,14 +427,17 @@ def generate_launch_description():
             default_value='false',
             description='Gazebo simulation: implies use_sim_time and keeps maps in maps/sim/',
         ),
-<<<<<<< HEAD
-=======
         DeclareLaunchArgument(
             'voxel_map',
             default_value='',
             description="localization mode: directory (or voxels.npz) of a 3D voxel map from agrobot_voxel_mapping: "
                         "adds its obstacle footprint to the costmaps and serves it to MoveIt; empty = off",
         ),
->>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
+        DeclareLaunchArgument('record', default_value='false',
+                              description="mapping mode: also record the 3D survey (camera, TF, joints) + the params "
+                                          "into <map name>_3d/ beside the map"),
+        DeclareLaunchArgument('voxel', default_value='false',
+                              description="localization mode: use the 3D voxel layer of the chosen map "
+                                          "(<map name>_3d/voxels.npz); a red warning and no layer if it is missing"),
         OpaqueFunction(function=launch_setup),
     ])

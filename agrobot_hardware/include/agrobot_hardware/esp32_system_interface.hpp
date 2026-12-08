@@ -290,7 +290,6 @@ private:
   double max_cmd_step_{0.0};
   double max_kp_sent_{0.0};
   uint32_t write_fail_window_{0};
-<<<<<<< HEAD
   SteadyClock::time_point last_gain_resync_{};
   // ESP32 PID snapshot diagnostics (per 10 s window)
   void handle_debug(const DebugPacket & d);
@@ -299,8 +298,6 @@ private:
   uint16_t last_debug_seq_{0};
   bool debug_seen_{false};
   uint32_t debug_seq_gaps_{0};
-=======
->>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   bool have_last_write_{false};
   SteadyClock::time_point last_write_time_{};
   SteadyClock::time_point last_summary_time_{};

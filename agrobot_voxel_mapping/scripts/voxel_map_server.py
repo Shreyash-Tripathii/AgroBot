@@ -48,6 +48,12 @@ class VoxelMapServer(Node):
         self.res = float(z["res"])
         self.origin = np.asarray(z["origin"], np.float64)
         self.pts = self.origin + (self.occ + 0.5) * self.res
+        # per-voxel camera colour (build_voxel_map.py); older maps have none: colour by height instead
+        if "rgb" in z.files:
+            self.rgb = z["rgb"].astype(np.uint32)
+        else:
+            t = np.clip((self.pts[:, 2] - self.pts[:, 2].min()) / max(np.ptp(self.pts[:, 2]), 1e-3), 0, 1) if len(self.pts) else np.zeros(0)
+            self.rgb = np.stack([255 * t, 255 * (1 - abs(2 * t - 1)), 255 * (1 - t)], axis=1).astype(np.uint32)
         self.frame = p("frame", "map").value
         self.robot_frame = p("robot_frame", "base_footprint").value
         self.z_lo, self.z_hi = float(p("z_lo", 0.06, dyn).value), float(p("z_hi", 0.45, dyn).value)
@@ -113,8 +119,12 @@ class VoxelMapServer(Node):
         self.pub_grid.publish(m)
         c = PointCloud2(header=Header(frame_id=self.frame), height=1, width=len(self.pts), is_dense=True)
         c.fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1) for i, n in enumerate("xyz")]
-        c.point_step, c.row_step = 12, 12 * len(self.pts)
-        c.data = self.pts.astype(np.float32).tobytes()
+        c.fields.append(PointField(name="rgb", offset=12, datatype=PointField.FLOAT32, count=1))   # packed 0x00RRGGBB
+        c.point_step, c.row_step = 16, 16 * len(self.pts)
+        buf = np.zeros(len(self.pts), dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("rgb", "<u4")])
+        buf["x"], buf["y"], buf["z"] = self.pts[:, 0], self.pts[:, 1], self.pts[:, 2]
+        buf["rgb"] = (self.rgb[:, 0] << 16) | (self.rgb[:, 1] << 8) | self.rgb[:, 2]
+        c.data = buf.tobytes()
         self.pub_cloud.publish(c)
         self.get_logger().info(f"/voxel_obstacles {g.width}x{g.height} cells, {int((g.data == 100).sum())} obstacle cells "
                                f"in z {self.z_lo}..{self.z_hi} m")

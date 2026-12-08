@@ -27,6 +27,7 @@ class Keyframe:
     pose: np.ndarray        # 4x4 T_world_camera (optical frame)
     stamp: float = 0.0
     depth: np.ndarray | None = None      # filled by estimate_depth (m, NaN = invalid)
+    rgb: np.ndarray | None = None        # uint8 HxWx3 RGB at the working resolution (colours the voxels)
 
 
 @dataclass

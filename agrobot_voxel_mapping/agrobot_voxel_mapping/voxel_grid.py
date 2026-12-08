@@ -24,6 +24,7 @@ class VoxelGrid:
         n = int(np.prod(self.shape))
         self.logodds = torch.zeros(n, device=DEVICE)
         self.hits = torch.zeros(n, dtype=torch.int16, device=DEVICE)
+        self.color = None                      # n x 3 running mean RGB (0-255), allocated by the first coloured frame
         self._origin_t = torch.tensor(self.origin, dtype=torch.float32, device=DEVICE)
         self._shape_t = torch.tensor(self.shape, device=DEVICE)
 
@@ -38,7 +39,8 @@ class VoxelGrid:
 
     # ------------------------------------------------------------------ fusion
     @torch.no_grad()
-    def integrate(self, depth: np.ndarray, pose: np.ndarray, K, stride: int = 2, max_range: float = 3.0) -> int:
+    def integrate(self, depth: np.ndarray, pose: np.ndarray, K, stride: int = 2, max_range: float = 3.0,
+                  rgb: np.ndarray | None = None) -> int:
         """Fuse one depth map (NaN = invalid) taken from `pose` (T_world_optical). Returns the pixels used."""
         h, w = depth.shape
         d = torch.from_numpy(depth).to(DEVICE)
@@ -66,18 +68,35 @@ class VoxelGrid:
         free_idx, inside = self._flat(pts[keep])
         free_idx = torch.unique(free_idx[inside])
         occ_pts = o[None, :] + zs[:, None] * dirs
-        occ_idx, inside_o = self._flat(occ_pts)
-        occ_idx = torch.unique(occ_idx[inside_o])
+        occ_flat, inside_o = self._flat(occ_pts)
+        occ_idx, inv = torch.unique(occ_flat[inside_o], return_inverse=True)
         self.logodds[free_idx] = (self.logodds[free_idx] + self.l_free).clamp(self.l_min, self.l_max)
         self.logodds[occ_idx] = (self.logodds[occ_idx] + self.l_occ).clamp(self.l_min, self.l_max)
         self.hits[occ_idx] += 1
+        if rgb is not None:
+            # colour of the pixels that hit each voxel in this frame, averaged, then folded into the running mean
+            if self.color is None:
+                self.color = torch.zeros((self.logodds.numel(), 3), dtype=torch.float16, device=DEVICE)
+            c = torch.from_numpy(np.ascontiguousarray(rgb)).to(DEVICE)[vv, uu].reshape(-1, 3)[ok][inside_o].float()
+            mean = torch.zeros((len(occ_idx), 3), device=DEVICE).index_add_(0, inv, c) \
+                / torch.bincount(inv, minlength=len(occ_idx))[:, None]
+            old = self.color[occ_idx].float()
+            self.color[occ_idx] = (old + (mean - old) / self.hits[occ_idx].float()[:, None]).half()
         return int(ok.sum())
 
     # ------------------------------------------------------------------ results
+    def _occupied_flat(self) -> torch.Tensor:
+        return torch.nonzero((self.logodds > self.occ_thresh) & (self.hits >= self.min_hits))[:, 0]
+
+    def occupied_colors(self) -> np.ndarray | None:
+        """(N x 3) uint8 RGB of the occupied voxels, in the order of occupied_indices(); None without colour."""
+        if self.color is None:
+            return None
+        return self.color[self._occupied_flat()].float().round().clamp(0, 255).byte().cpu().numpy()
+
     def occupied_indices(self) -> np.ndarray:
         """(N x 3) integer voxel indices of the occupied voxels."""
-        occ = (self.logodds > self.occ_thresh) & (self.hits >= self.min_hits)
-        flat = torch.nonzero(occ)[:, 0].cpu().numpy()
+        flat = self._occupied_flat().cpu().numpy()
         nz, ny = self.shape[2], self.shape[1]
         return np.stack([flat // (ny * nz), (flat // nz) % ny, flat % nz], axis=1).astype(np.int32)
 
@@ -89,8 +108,9 @@ class VoxelGrid:
         return float((self.logodds.abs() > 1e-6).float().mean())
 
     def save(self, path: str, extra: dict | None = None) -> None:
+        rgb = self.occupied_colors()
         np.savez_compressed(path, occ=self.occupied_indices().astype(np.uint16), origin=self.origin, res=self.res,
-                            shape=np.array(self.shape), **(extra or {}))
+                            shape=np.array(self.shape), **({"rgb": rgb} if rgb is not None else {}), **(extra or {}))
 
 
 def load_map(path: str) -> tuple[np.ndarray, float, np.ndarray]:

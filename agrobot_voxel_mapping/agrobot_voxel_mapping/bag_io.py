@@ -56,6 +56,23 @@ def open_bag(path: str) -> tuple[rosbag2_py.SequentialReader, dict]:
     return reader, {t.name: t.type for t in reader.get_all_topics_and_types()}
 
 
+def decode_bgr(msg, encoding_type: str) -> np.ndarray | None:
+    """uint8 HxWx3 BGR from a sensor_msgs Image / CompressedImage (mono images become grey BGR)."""
+    if "Compressed" in encoding_type:
+        return cv2.imdecode(np.frombuffer(bytes(msg.data), np.uint8), cv2.IMREAD_COLOR)
+    gray = decode_gray(msg, encoding_type)
+    if gray is None:
+        return None
+    if msg.encoding in ("rgb8", "rgba8"):
+        ch = 3 if msg.encoding == "rgb8" else 4
+        img = np.frombuffer(bytes(msg.data), np.uint8).reshape(msg.height, msg.step // ch, ch)[:, :msg.width, :3]
+        return np.ascontiguousarray(img[:, :, ::-1])
+    if msg.encoding in ("bgr8", "bgra8"):
+        ch = 3 if msg.encoding == "bgr8" else 4
+        return np.ascontiguousarray(np.frombuffer(bytes(msg.data), np.uint8).reshape(msg.height, msg.step // ch, ch)[:, :msg.width, :3])
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+
 def decode_gray(msg, encoding_type: str) -> np.ndarray | None:
     """uint8 HxW gray from a sensor_msgs Image / CompressedImage."""
     if "Compressed" in encoding_type:
@@ -150,13 +167,14 @@ def load_survey(bag: str, poses: str = "tf", size=(320, 240), min_baseline: floa
             ang = np.degrees(np.arccos(np.clip((np.trace(last[:3, :3].T @ T[:3, :3]) - 1) / 2, -1, 1)))
             if moved < min_baseline and ang < min_rot_deg:
                 continue
-        gray = decode_gray(msg, types[name])
-        if gray is None:
+        bgr = decode_bgr(msg, types[name])
+        if bgr is None:
             continue
-        gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        bgr = cv2.resize(bgr, size, interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
         if blur_sigma > 0:
             gray = cv2.GaussianBlur(gray, (0, 0), blur_sigma)
-        frames.append(Keyframe(gray=gray, pose=T, stamp=ns * 1e-9))
+        frames.append(Keyframe(gray=gray, pose=T, stamp=ns * 1e-9, rgb=np.ascontiguousarray(bgr[:, :, ::-1])))
         last = T
         if max_keyframes and len(frames) >= max_keyframes:
             break

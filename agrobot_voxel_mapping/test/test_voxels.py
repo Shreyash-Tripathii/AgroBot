@@ -81,3 +81,16 @@ def test_box_merging_covers_the_voxels_with_few_boxes():
     assert covered == len(block)
     assert all(b[3] > b[0] and b[4] > b[1] and b[5] > b[2] for b in boxes)
     assert math.isclose(sum(1 for _ in boxes), 2)
+
+
+def test_voxels_take_the_camera_colour(tmp_path):
+    g = VoxelGrid(origin=(-1.0, -1.0, -0.2), shape=(100, 100, 70), res=0.02)
+    img = np.zeros((H, W, 3), np.uint8)
+    img[:, :, 0], img[:, :, 1] = 200, 40                        # a uniformly orange-red wall
+    for x in (-0.05, 0.0, 0.05):
+        g.integrate(wall_depth(), pose_x(x), K, stride=2, rgb=img)
+    rgb = g.occupied_colors()
+    assert rgb.shape == (len(g.occupied_points()), 3)
+    assert np.all(np.abs(rgb.astype(int) - [200, 40, 0]) <= 1)
+    g.save(str(tmp_path / "m.npz"))
+    assert np.load(str(tmp_path / "m.npz"))["rgb"].shape == rgb.shape
