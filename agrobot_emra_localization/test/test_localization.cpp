@@ -199,6 +199,8 @@ TEST(Loss, NoticesAKidnapDuringTracking)
   EXPECT_EQ(adaptive_found, 4);
 }
 
+<<<<<<< HEAD
+=======
 // A scan taken while turning (0.25 rad over the sweep, beams measured last index first like sllidar_ros2) fits the map
 // at the scan-start pose only after de-skew with the right beam order.
 TEST(Scan, DeskewUndoesTheTurnDuringTheSweep)
@@ -222,6 +224,7 @@ TEST(Scan, DeskewUndoesTheTurnDuringTheSweep)
   EXPECT_LT(wrong, right);
 }
 
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
 int main(int argc, char ** argv)
 {
   testing::InitGoogleTest(&argc, argv);

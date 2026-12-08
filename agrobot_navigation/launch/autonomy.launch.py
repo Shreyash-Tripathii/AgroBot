@@ -8,7 +8,10 @@ Unified master launch file for agrobot_navigation:
   - mode:=localization  (Map Server + AMCL + global_localizer spin + Nav2)
   - global_localize:=false (localization mode without the global_localizer; pose via /initialpose)
   - controller:=dwb|emra  (local controller; emra = agrobot_emra_controller, needs the package built)
+<<<<<<< HEAD
+=======
   - voxel_map:=<dir>    (localization: 3D voxel map -> costmap obstacles + MoveIt planning scene, agrobot_voxel_mapping)
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   - sim:=true           (Gazebo: use_sim_time, maps in maps/sim/, faster limits from sim_speed_overrides.yaml).
                          Combine with any mode:
                          ros2 launch agrobot_gazebo sim.launch.py  +  autonomy.launch.py sim:=true
@@ -420,12 +423,15 @@ def generate_launch_description():
             'sim',
             default_value='false',
             description='Gazebo simulation: implies use_sim_time and keeps maps in maps/sim/',
+<<<<<<< HEAD
+=======
         ),
         DeclareLaunchArgument(
             'voxel_map',
             default_value='',
             description="localization mode: directory (or voxels.npz) of a 3D voxel map from agrobot_voxel_mapping: "
                         "adds its obstacle footprint to the costmaps and serves it to MoveIt; empty = off",
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
         ),
         OpaqueFunction(function=launch_setup),
     ])

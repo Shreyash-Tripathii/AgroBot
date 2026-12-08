@@ -204,6 +204,8 @@ def launch_setup(context, *args, **kwargs):
 
     actions = []
 
+<<<<<<< HEAD
+=======
     # optional 3D voxel map (agrobot_voxel_mapping): its obstacle footprint is added to both costmaps, and the map is
     # served to MoveIt / Foxglove. Empty (default) = nothing changes.
     voxel_map = os.path.expanduser(LaunchConfiguration('voxel_map').perform(context).strip())
@@ -213,6 +215,7 @@ def launch_setup(context, *args, **kwargs):
         actions.append(Node(package='agrobot_voxel_mapping', executable='voxel_map_server.py', name='voxel_map_server',
                             output='screen', parameters=[{'map': voxel_map, 'use_sim_time': use_sim_time}]))
 
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
     # =========================================================================
     # MODE A: MAPPING (Manual or Autonomous Exploration)
     # =========================================================================
@@ -400,11 +403,14 @@ def generate_launch_description():
             default_value='false',
             description='Gazebo simulation: implies use_sim_time and keeps maps in maps/sim/',
         ),
+<<<<<<< HEAD
+=======
         DeclareLaunchArgument(
             'voxel_map',
             default_value='',
             description="localization mode: directory (or voxels.npz) of a 3D voxel map from agrobot_voxel_mapping: "
                         "adds its obstacle footprint to the costmaps and serves it to MoveIt; empty = off",
         ),
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
         OpaqueFunction(function=launch_setup),
     ])

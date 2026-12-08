@@ -141,6 +141,21 @@ constexpr std::size_t kStatusPacketSize = sizeof(StatusPacket);
 constexpr std::size_t kStatusBodyOffset = 2;
 constexpr std::size_t kStatusPayloadSize = kStatusPacketSize - 4;  // after header, before checksum
 
+// ---- ESP32 -> host PID snapshot (AA 57), 50 Hz ---------------------------------
+constexpr uint8_t kDebugHeader1 = 0x57;
+struct __attribute__((packed)) DebugPacket
+{
+  uint8_t header[2];
+  float targets[kNumWheels];   // rad/s the ESP32 PID ran on
+  int16_t pwm[kNumWheels];     // signed duty applied
+  uint16_t period_us;          // wake-to-wake time of that PID cycle
+  uint16_t seq;
+  uint16_t checksum;
+};
+static_assert(sizeof(DebugPacket) == 32, "DebugPacket must be exactly 32 bytes");
+constexpr std::size_t kDebugPacketSize = sizeof(DebugPacket);
+constexpr std::size_t kDebugPayloadSize = kDebugPacketSize - 4;
+
 /// Per-servo-joint configuration, parsed from the URDF (joint params / interface limits).
 struct ServoConfig
 {
@@ -275,6 +290,17 @@ private:
   double max_cmd_step_{0.0};
   double max_kp_sent_{0.0};
   uint32_t write_fail_window_{0};
+<<<<<<< HEAD
+  SteadyClock::time_point last_gain_resync_{};
+  // ESP32 PID snapshot diagnostics (per 10 s window)
+  void handle_debug(const DebugPacket & d);
+  double max_target_mismatch_{0.0};
+  uint32_t saturated_cycles_{0}, late_cycles_{0}, debug_frames_{0};
+  uint16_t last_debug_seq_{0};
+  bool debug_seen_{false};
+  uint32_t debug_seq_gaps_{0};
+=======
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   bool have_last_write_{false};
   SteadyClock::time_point last_write_time_{};
   SteadyClock::time_point last_summary_time_{};

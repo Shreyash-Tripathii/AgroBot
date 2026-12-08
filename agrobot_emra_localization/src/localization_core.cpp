@@ -39,9 +39,14 @@ Pose2 between(const Pose2 & a, const Pose2 & b) {return compose(inverse(a), b);}
 
 ScanPoints makeScanPoints(
   const float * ranges, int n, double angle_min, double angle_inc, double range_min, double range_max,
+<<<<<<< HEAD
+  const Pose2 & lidar, int max_beams)
+{
+=======
   const Pose2 & lidar, int max_beams, const Pose2 & motion, bool time_reversed)
 {
   const bool deskew = motion.x != 0.0 || motion.y != 0.0 || motion.th != 0.0;
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   std::vector<int> valid;
   valid.reserve(n);
   for (int i = 0; i < n; ++i) {
@@ -54,6 +59,11 @@ ScanPoints makeScanPoints(
   s.y.reserve(m);
   for (int k = 0; k < m; ++k) {
     const int i = valid[static_cast<size_t>(static_cast<double>(k) * valid.size() / m)];
+<<<<<<< HEAD
+    const double a = lidar.th + angle_min + i * angle_inc;
+    s.x.push_back(static_cast<float>(lidar.x + ranges[i] * std::cos(a)));
+    s.y.push_back(static_cast<float>(lidar.y + ranges[i] * std::sin(a)));
+=======
     Pose2 l = lidar;
     if (deskew && n > 1) {                      // lidar pose when this beam was measured (linear in time)
       double frac = static_cast<double>(i) / (n - 1);
@@ -63,6 +73,7 @@ ScanPoints makeScanPoints(
     const double a = l.th + angle_min + i * angle_inc;
     s.x.push_back(static_cast<float>(l.x + ranges[i] * std::cos(a)));
     s.y.push_back(static_cast<float>(l.y + ranges[i] * std::sin(a)));
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   }
   return s;
 }
