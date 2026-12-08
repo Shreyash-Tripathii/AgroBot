@@ -6,7 +6,8 @@ Out along +x the left row (y > 0) is on the robot's left; on the way back (headi
 scanner therefore always scans its LEFT side and sees both rows once.
 
   ros2 run agrobot_vegetable_scanner row_scan_mission.py --ros-args -p use_sim_time:=true
-Parameters: speed (m/s, default 0.12), start_x, end_x, lane_y, db, report.
+Parameters: speed (m/s, default 0.12), start_x, end_x, lane_y, db, report, validate (default true; false = skip the
+validate_run.py scoring, which only makes sense in the simulation with its ground truth).
 """
 from __future__ import annotations
 
@@ -70,6 +71,7 @@ def main() -> int:
     start_x, end_x, lane_y = p("start_x", 0.3).value, p("end_x", 5.9).value, p("lane_y", 0.0).value
     db = os.path.expanduser(p("db", "~/agrobot_crop_registry/sim/crop_registry.db").value)
     report = os.path.expanduser(p("report", "~/agrobot_crop_registry/sim/validation_report.json").value)
+    validate = p("validate", True).value
     nav.waitUntilNav2Active(localizer=p("localizer", "amcl").value)     # "emra_localizer" with the EMRA stack
     # scanning speed: slow enough for the sweep to cover the canopy (sim defaults are 0.5 m/s)
     set_params(nav, "/controller_server", {"FollowPath.max_vel_x": speed, "FollowPath.max_speed_xy": speed})
@@ -81,6 +83,8 @@ def main() -> int:
     time.sleep(3.0)   # last detections reach the registry
     nav.destroy_node()
     rclpy.shutdown()
+    if not validate:
+        return 0 if ok else 1
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "validate_run.py")
     return subprocess.call([sys.executable, script, "--db", db, "--json", report])
 
