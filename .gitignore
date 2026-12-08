@@ -1,3 +1,9 @@
 
 .pio/
 graphify-out/
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Autosaved sim maps and 3D survey/bag outputs
+agrobot_navigation/maps/sim/map_*
