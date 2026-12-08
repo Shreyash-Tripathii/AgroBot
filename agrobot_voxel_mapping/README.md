@@ -34,7 +34,7 @@ ros2 launch agrobot_gazebo sim.launch.py world:=agricultural_row rviz:=true [gui
 ros2 launch agrobot_navigation autonomy_emra.launch.py mode:=mapping sim:=true record:=true
 #    drive (teleop, RViz) and move the arm; Ctrl-C saves   maps/sim/map_<time>.{pgm,yaml}   and   maps/sim/map_<time>_3d/{bag, params, survey_info.yaml}
 
-# 3. offline analysis (PC): picks the newest <map>_3d survey by itself
+# 3. offline analysis (PC): picks the newest <map>_3d survey by itself; re-localises it if slam closed a loop (below)
 ros2 run agrobot_voxel_mapping build_voxel_map.py            #  -> map_<time>_3d/{voxels.npz, cloud.ply, build_report.json}
 
 # 4. use it: the latest map + its voxel layer (no layer found -> big red warning, default EMRA localization)
@@ -57,6 +57,37 @@ camera colour of the pixels that hit it (`rgb` in `voxels.npz` / `cloud.ply`; ma
 
 `--poses gt` (simulation) uses the true camera poses instead of the EMRA ones, to tell stereo error from localisation
 error.
+
+## slam_toolbox loop closures (`--poses`)
+slam_toolbox publishes `map -> odom` as it is at the time. When it closes a loop it corrects the map and its pose graph,
+but the bag keeps the old `map -> odom` for everything recorded before the closure: those frames would be placed where
+the map used to be, and the voxel layer would not line up with the saved map.
+
+- `record:=true` also records `/scan` and `/odometry/filtered`; `loop_closure:=false` on the mapping launch turns loop
+  closing off (no jumps, but the drift stays in the map).
+- `build_voxel_map.py` reports every step in the recorded `map -> odom` of at least `--jump-cm` (3) / `--jump-deg` (0.5)
+  (`map_odom_jumps` in `build_report.json`).
+- `--poses relocalize` (`relocalize.py`): the bag's `/scan`, `/tf`, `/tf_static` and `/odometry/filtered` are played back
+  (sim time, 1x, `--relocalize-rate`) into `map_server` with the **saved final map** and the EMRA localizer (the survey's
+  own `params/nav2_params_emra.yaml`), started at the recorded pose of the first scan. The map frame starts where mapping
+  started, so the localizer only tracks and the lane's ambiguity does not matter. Its poses (`/amcl_pose`, scan-stamped)
+  replace the recorded `map -> odom`; saved as `relocalized_poses.csv` and reused next time (`--redo-relocalize`). It
+  runs in a private ROS domain restricted to localhost: a running simulation or robot is not touched.
+- `--poses auto` (default) = `relocalize` when a jump was found, else `tf`. If the re-localisation fails (an old bag
+  without `/scan`) it falls back to `tf` with a warning; `voxel:=true` then prints a warning that the layer may be
+  misaligned.
+
+Gazebo test (agricultural_row, up the lane, back past the start, 1 m out again: slam closed the loop twice, the larger
+jump 11.7 cm), base pose against the simulator's true pose at the 441 re-localised stamps:
+
+| | mean | max |
+|---|---|---|
+| recorded (slam_toolbox at the time) | 3.2 cm | 12.3 cm |
+| re-localised against the final map | 2.7 cm | 5.0 cm |
+
+The maps built from the same bag score alike here (median accuracy 0.7 / 0.7 / 0.8 cm, completeness within 5 cm 43 / 46 /
+46 % for tf / relocalize / true poses): the jumps were small and most keyframes came after them. Longer runs with more
+odometry drift give larger jumps, and the re-localisation then matters more.
 
 ## Results (Gazebo `agricultural_row` world, one lane up and back, EMRA poses, 2 cm voxels, ~2 min on an RTX 3050)
 435-460 keyframes, 5.8 M valid depth pixels, 43 k occupied voxels. Scored against `worlds/gt_geometry.yaml`

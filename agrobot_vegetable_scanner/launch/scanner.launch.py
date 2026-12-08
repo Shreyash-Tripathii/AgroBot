@@ -5,7 +5,7 @@
   Simulation (sim.launch.py running; used by sim_validation.launch.py):
     ros2 launch agrobot_vegetable_scanner scanner.launch.py sim:=true
 
-Arguments: sim, detector, servo, scanner, registry (true/false each), scan_side (left|right), row_planes (YAML,
+Arguments: sim, detector, servo, scanner, registry (true/false each), scanner_enabled, scan_side (left|right), row_planes (YAML,
 default row_planes.yaml / row_planes_sim.yaml), data_dir (registry database + snapshots), model (detector ONNX,
 real robot), cpus / nice (the detector's cores and priority on the RPi, so ros2_control is not starved).
 """
@@ -67,7 +67,8 @@ def launch_setup(context, *args, **kwargs):
         actions.append(Node(package="agrobot_vegetable_scanner", executable="canopy_scanner_node.py",
                             name="canopy_scanner", output="screen",
                             parameters=[scanner_yaml, {"scan_side": LaunchConfiguration("scan_side"),
-                                                       "row_planes": planes}, st]))
+                                                       "row_planes": planes,
+                                                       "enabled": flag(context, "scanner_enabled")}, st]))
     if flag(context, "registry"):
         reg = {"row_planes": planes}
         if data_dir:
@@ -84,6 +85,8 @@ def generate_launch_description():
         DeclareLaunchArgument("servo", default_value="true"),
         DeclareLaunchArgument("scanner", default_value="true"),
         DeclareLaunchArgument("registry", default_value="true"),
+        DeclareLaunchArgument("scanner_enabled", default_value="true",
+                              description="false: the scanner waits until /canopy_scanner enabled is set (row_scan_mission)"),
         DeclareLaunchArgument("scan_side", default_value="left"),
         DeclareLaunchArgument("row_planes", default_value=""),
         DeclareLaunchArgument("data_dir", default_value=""),

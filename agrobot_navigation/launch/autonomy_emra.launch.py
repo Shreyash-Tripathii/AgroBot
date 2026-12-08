@@ -202,6 +202,17 @@ def launch_setup(context, *args, **kwargs):
     if sim:
         nav2_files.append(os.path.join(share_dir, 'config', 'sim_speed_overrides.yaml'))
     slam_params_path = os.path.join(share_dir, 'config', 'slam_toolbox_params.yaml')
+    # loop_closure:=false: slam_toolbox without loop closing (no map->odom jumps, the drift stays in the map)
+    loop_closure = LaunchConfiguration('loop_closure').perform(context).strip().lower() not in ('false', '0', 'no')
+    if not loop_closure:
+        import tempfile
+        import yaml
+        with open(slam_params_path, encoding='utf-8') as fh:
+            slam_cfg = yaml.safe_load(fh)
+        slam_cfg['slam_toolbox']['ros__parameters']['do_loop_closing'] = False
+        with tempfile.NamedTemporaryFile('w', suffix='.yaml', prefix='slam_no_loop_', delete=False) as fh:
+            yaml.safe_dump(slam_cfg, fh)
+        slam_params_path = fh.name
 
     actions = []
 
@@ -230,15 +241,17 @@ def launch_setup(context, *args, **kwargs):
             # 3D survey beside the map: <name>_3d/{bag, params, survey_info.yaml}; build it with build_voxel_map.py
             sdir = os.path.join(maps_dir, clean_name + '_3d')
             os.makedirs(os.path.join(sdir, 'params'), exist_ok=True)
-            for p in [slam_params_path] + [x for x in nav2_files if isinstance(x, str)]:
+            shutil.copy(slam_params_path, os.path.join(sdir, 'params', 'slam_toolbox_params.yaml'))
+            for p in [x for x in nav2_files if isinstance(x, str)]:
                 shutil.copy(p, os.path.join(sdir, 'params'))
             with open(os.path.join(sdir, 'survey_info.yaml'), 'w', encoding='utf-8') as fh:
                 fh.write(f"map: {clean_name}\nstarted: {datetime.now().isoformat(timespec='seconds')}\n"
-                         f"sim: {sim}\nlaunch: {os.path.basename(__file__)}\n")
+                         f"sim: {sim}\nloop_closure: {loop_closure}\nlaunch: {os.path.basename(__file__)}\n")
             actions.append(LogInfo(msg=f"[Autonomy] RECORDING survey bag to {sdir}/bag"))
             actions.append(ExecuteProcess(
                 cmd=['ros2', 'bag', 'record', '-o', os.path.join(sdir, 'bag')] + (['--use-sim-time'] if use_sim_time else [])
-                    + ['/camera/image_raw/compressed', '/camera/camera_info', '/tf', '/tf_static', '/joint_states']
+                    + ['/camera/image_raw/compressed', '/camera/camera_info', '/tf', '/tf_static', '/joint_states',
+                       '/scan', '/odometry/filtered']
                     + (['/ground_truth/poses'] if sim else []),
                 output='log'))
 
@@ -370,6 +383,19 @@ def launch_setup(context, *args, **kwargs):
                             'continuing with the default localization setup (no voxel layer)'])
         if voxel_map:
             actions.append(LogInfo(msg=f"[Autonomy] 3D voxel layer: {voxel_map}"))
+            # built from the recorded poses although slam_toolbox's map -> odom jumped (loop closure): misaligned
+            report = os.path.join(voxel_map if os.path.isdir(voxel_map) else os.path.dirname(voxel_map),
+                                  'build_report.json')
+            if os.path.isfile(report):
+                import json
+                with open(report, encoding='utf-8') as fh:
+                    rep = json.load(fh)
+                if rep.get('poses') == 'tf' and rep.get('map_odom_jumps', 0) > 0:
+                    from agrobot_voxel_mapping.survey import red_banner
+                    red_banner(['WARNING: VOXEL LAYER MAY BE MISALIGNED',
+                                f"built from the recorded poses, but map->odom jumped {rep['map_odom_jumps']} time(s) "
+                                f"(up to {rep.get('map_odom_jump_max_cm', '?')} cm, slam loop closure)",
+                                'rebuild: build_voxel_map.py <survey> --poses relocalize'])
             nav2_files.append(os.path.join(get_package_share_directory('agrobot_voxel_mapping'), 'config',
                                            'nav2_voxel_layer.yaml'))
             actions.append(Node(package='agrobot_voxel_mapping', executable='voxel_map_server.py',
@@ -433,6 +459,8 @@ def generate_launch_description():
             description="localization mode: directory (or voxels.npz) of a 3D voxel map from agrobot_voxel_mapping: "
                         "adds its obstacle footprint to the costmaps and serves it to MoveIt; empty = off",
         ),
+        DeclareLaunchArgument('loop_closure', default_value='true',
+                              description="mapping mode: false = slam_toolbox without loop closing (no map->odom jumps)"),
         DeclareLaunchArgument('record', default_value='false',
                               description="mapping mode: also record the 3D survey (camera, TF, joints) + the params "
                                           "into <map name>_3d/ beside the map"),

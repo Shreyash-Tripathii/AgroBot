@@ -7,6 +7,9 @@ min_rot_deg since the previous keyframe.
 
 poses = "tf": T_map_camera from TF (EMRA map -> odom, EKF odom -> base, arm chain from /joint_states): what the real
                 robot has.
+poses = "relocalize": like "tf", but the bag's map -> odom (slam_toolbox as it was at the time, before later loop
+                closures) is replaced by one re-derived offline against the final map (relocalize.py): pass the
+                re-localised base poses as `reloc_poses` (N x 4: stamp ns, x, y, yaw of base_frame in map_frame).
 poses = "gt": simulation only: T_world_base from /ground_truth/poses x T_base_camera from TF: separates the stereo
                 error from the localisation error.
 """
@@ -44,6 +47,63 @@ def tf_to_matrix(t) -> np.ndarray:
     T[:3, :3] = quat_to_matrix(q.x, q.y, q.z, q.w)
     T[:3, 3] = (tr.x, tr.y, tr.z)
     return T
+
+
+def matrix_to_quat(R: np.ndarray) -> tuple:
+    """(x, y, z, w) of a rotation matrix."""
+    w = np.sqrt(max(0.0, 1.0 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    x = np.sqrt(max(0.0, 1.0 + R[0, 0] - R[1, 1] - R[2, 2])) / 2
+    y = np.sqrt(max(0.0, 1.0 - R[0, 0] + R[1, 1] - R[2, 2])) / 2
+    z = np.sqrt(max(0.0, 1.0 - R[0, 0] - R[1, 1] + R[2, 2])) / 2
+    return (float(np.copysign(x, R[2, 1] - R[1, 2])), float(np.copysign(y, R[0, 2] - R[2, 0])),
+            float(np.copysign(z, R[1, 0] - R[0, 1])), float(w))
+
+
+def pose2d_matrix(x: float, y: float, yaw: float) -> np.ndarray:
+    T = np.eye(4)
+    T[:2, :2] = [[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]]
+    T[:2, 3] = (x, y)
+    return T
+
+
+def matrix_to_tf(T: np.ndarray, parent: str, child: str, ns: int):
+    from builtin_interfaces.msg import Time
+    from geometry_msgs.msg import TransformStamped
+    t = TransformStamped()
+    t.header.stamp = Time(sec=ns // 1_000_000_000, nanosec=ns % 1_000_000_000)
+    t.header.frame_id, t.child_frame_id = parent, child
+    t.transform.translation.x, t.transform.translation.y, t.transform.translation.z = (float(v) for v in T[:3, 3])
+    q = matrix_to_quat(T[:3, :3])
+    t.transform.rotation.x, t.transform.rotation.y, t.transform.rotation.z, t.transform.rotation.w = q
+    return t
+
+
+def detect_jumps(bag: str, map_frame: str = "map", odom_frame: str = "odom", min_xy: float = 0.03,
+                 min_deg: float = 0.5) -> list:
+    """Steps in the recorded map -> odom between consecutive messages (a slam_toolbox loop closure or a localizer
+    re-fix): [(stamp ns, shift m, turn deg), ...] for every step of at least min_xy or min_deg."""
+    reader = rosbag2_py.SequentialReader()
+    reader.open(rosbag2_py.StorageOptions(uri=bag), rosbag2_py.ConverterOptions("", ""))
+    types = {t.name: t.type for t in reader.get_all_topics_and_types()}
+    if "/tf" not in types:
+        return []
+    reader.set_filter(rosbag2_py.StorageFilter(topics=["/tf"]))
+    msg_type = get_message(types["/tf"])
+    last, jumps = None, []
+    while reader.has_next():
+        _, data, _ = reader.read_next()
+        for t in deserialize_message(data, msg_type).transforms:
+            if t.header.frame_id != map_frame or t.child_frame_id != odom_frame:
+                continue
+            T = tf_to_matrix(t)
+            if last is not None:
+                d = float(np.linalg.norm(T[:2, 3] - last[:2, 3]))
+                a = float(np.degrees(abs(np.arctan2(T[1, 0], T[0, 0]) - np.arctan2(last[1, 0], last[0, 0]))))
+                a = min(a, 360.0 - a)
+                if d >= min_xy or a >= min_deg:
+                    jumps.append((stamp_ns(t.header.stamp), d, a))
+            last = T
+    return jumps
 
 
 def stamp_ns(stamp) -> int:
@@ -98,7 +158,7 @@ class Survey:
 def load_survey(bag: str, poses: str = "tf", size=(320, 240), min_baseline: float = 0.03, min_rot_deg: float = 5.0,
                 max_keyframes: int | None = None, map_frame: str = "map", camera_frame: str = "camera_optical_frame",
                 base_frame: str = "base_footprint", gt_model: str = "agrobot", blur_sigma: float = 0.8,
-                image_topic: str | None = None, log=print) -> Survey:
+                image_topic: str | None = None, reloc_poses: np.ndarray | None = None, log=print) -> Survey:
     buf = Buffer(cache_time=Duration(seconds=10 ** 6))
     reader, types = open_bag(bag)
     topic = image_topic or next((t for t in IMAGE_TOPICS if t in types), None)
@@ -112,6 +172,8 @@ def load_survey(bag: str, poses: str = "tf", size=(320, 240), min_baseline: floa
         name, data, rec_ns = reader.read_next()
         if name in ("/tf", "/tf_static"):
             for t in deserialize_message(data, get_message(types[name])).transforms:
+                if poses == "relocalize" and t.header.frame_id == map_frame and t.child_frame_id == "odom":
+                    continue                        # replaced below by the re-localised map -> odom
                 (buf.set_transform_static if name == "/tf_static" else buf.set_transform)(t, "bag")
                 n_tf += 1
         elif name == "/camera/camera_info" and info is None:
@@ -128,6 +190,20 @@ def load_survey(bag: str, poses: str = "tf", size=(320, 240), min_baseline: floa
         raise RuntimeError("no /camera/camera_info in the bag")
     if poses == "gt" and not gt:
         raise RuntimeError(f"no '{gt_model}' pose in /ground_truth/poses")
+    if poses == "relocalize":
+        if reloc_poses is None or not len(reloc_poses):
+            raise RuntimeError("poses = relocalize needs reloc_poses (relocalize.py)")
+        n_ok = 0
+        for ns, x, y, yaw in reloc_poses:       # map -> odom = map -> base (re-localised) x (odom -> base)^-1
+            ns = int(ns)
+            try:
+                T_ob = tf_to_matrix(buf.lookup_transform("odom", base_frame, rclpy.time.Time(nanoseconds=ns)))
+            except TransformException:
+                continue
+            buf.set_transform(matrix_to_tf(pose2d_matrix(x, y, yaw) @ np.linalg.inv(T_ob), map_frame, "odom", ns),
+                              "relocalize")
+            n_ok += 1
+        log(f"relocalize: map -> odom from {n_ok} re-localised poses")
     gt_ns = np.array([g[0] for g in gt]) if gt else None
     w0, h0 = info.width, info.height
     sx, sy = size[0] / w0, size[1] / h0

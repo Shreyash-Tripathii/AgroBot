@@ -102,6 +102,7 @@ cd ~/ros2_ws/src/AgroBot/agrobot_bringup/service
 | `controller:=dwb\|emra` | `autonomy.launch.py`: DWB (default) or the EMRA controller (its parameters are read from `nav2_params_emra.yaml`); `autonomy_emra.launch.py` always uses EMRA |
 | `global_localize:=false` `initial_pose:=x,y,yaw` | localization mode without `global_localizer`; fixed AMCL start pose (simulation trials) |
 | `record:=true` | mapping: also records the 3D survey (camera, TF, joints) + params into `<map name>_3d/` beside the map; then `build_voxel_map.py` (no args = newest survey) |
+| `loop_closure:=false` | mapping: slam_toolbox without loop closing (no `map->odom` jumps). With it on (default), `build_voxel_map.py` re-localises a survey against the final map when it finds jumps (`--poses auto`; see `agrobot_voxel_mapping` README) |
 | `voxel:=true` | localization: use `<map name>_3d/voxels.npz` as an extra costmap layer + MoveIt boxes; if missing, a red `NO VOXEL LAYER FOUND` banner and the normal EMRA localization |
 | `sim:=true` | sim clock, `maps/sim/`, faster limits from `config/sim_speed_overrides.yaml` |
 
@@ -144,6 +145,7 @@ Python scripts and config need a rebuild.
 ## Other tools
 
 - `agrobot_bringup/launch/teleop.launch.py joy:=true|false` — DualShock4 (`joy` + `teleop_twist_joy`) or keyboard.
+- `agrobot_vegetable_scanner/launch/row_scan.launch.py row_length:=<m>` — one-command row scan on the telemetry RPi (detector running on the hardware RPi, Nav2 in localization): checks the mode, drives the row and back with the scanner on, prints the vegetable count, exits.
 - `agrobot_emra_controller/scripts/tasks/` — runbook scripts for benchmarks and sim / HIL / real trials of the EMRA controller (see its README).
 - `agrobot_hardware/firmware` — ESP32 firmware, build/flash with PlatformIO (`pio run -t upload`).
 - `ros2 control list_controllers` — on the hardware RPi, check controller states.

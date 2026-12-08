@@ -60,3 +60,54 @@ def test_keyframes_poses_and_intrinsics(tmp_path):
     assert np.isclose(s.frames[0].pose[2, 3], 0.1)
     assert s.frames[0].gray.shape == (24, 32) and s.frames[0].gray.max() <= 1.0
     assert s.stats["no_tf"] == 2                                      # the unstamped image and the one after the TF ends
+
+
+def write_slam_bag(path, map_odom_steps):
+    """odom -> base drives along x at 0.5 m/s, camera 0.2 m ahead; map -> odom is published as `map_odom_steps`
+    [(from ns, x offset)] (a slam_toolbox loop closure = a step)."""
+    w = rosbag2_py.SequentialWriter()
+    w.open(rosbag2_py.StorageOptions(uri=str(path), storage_id="sqlite3"), rosbag2_py.ConverterOptions("", ""))
+    for i, (name, typ) in enumerate((("/tf", "tf2_msgs/msg/TFMessage"), ("/tf_static", "tf2_msgs/msg/TFMessage"),
+                      ("/camera/image_raw", "sensor_msgs/msg/Image"), ("/camera/camera_info", "sensor_msgs/msg/CameraInfo"))):
+        w.create_topic(rosbag2_py.TopicMetadata(id=i, name=name, type=typ, serialization_format="cdr"))
+    info = CameraInfo(width=64, height=48)
+    info.k = [50.0, 0.0, 32.0, 0.0, 50.0, 24.0, 0.0, 0.0, 1.0]
+    w.write("/camera/camera_info", serialize_message(info), 0)
+    w.write("/tf_static", serialize_message(TFMessage(transforms=[tf("base_footprint", "camera_optical_frame", x=0.2)])), 0)
+    for k in range(21):
+        ns = (k + 1) * 100_000_000
+        off = [o for t0, o in map_odom_steps if ns >= t0][-1]
+        w.write("/tf", serialize_message(TFMessage(transforms=[tf("odom", "base_footprint", x=0.5 * ns / 1e9, ns=ns),
+                                                               tf("map", "odom", x=off, ns=ns)])), ns)
+        w.write("/camera/image_raw", serialize_message(image(ns, 10 * k)), ns)
+
+
+def test_detect_jumps_finds_a_loop_closure_step(tmp_path):
+    from agrobot_voxel_mapping.bag_io import detect_jumps
+    write_slam_bag(tmp_path / "bag", [(0, 0.0), (1_000_000_000, 0.004), (1_500_000_000, 0.10)])
+    j = detect_jumps(str(tmp_path / "bag"))
+    assert len(j) == 1 and abs(j[0][1] - 0.096) < 1e-6 and j[0][0] == 1_500_000_000     # 4 mm creep is not a jump
+    write_slam_bag(tmp_path / "flat", [(0, 0.0)])
+    assert detect_jumps(str(tmp_path / "flat")) == []
+
+
+def test_relocalize_replaces_the_recorded_map_odom(tmp_path):
+    # recorded map -> odom is 0.3 m off (slam before its loop closure); the re-localised poses say the truth: the base
+    # in map = its odometry pose. The camera must follow the re-localised poses, not the recorded map -> odom.
+    write_slam_bag(tmp_path / "bag", [(0, 0.3)])
+    reloc = np.array([[ns, 0.5 * ns / 1e9, 0.0, 0.0] for ns in range(100_000_000, 2_200_000_000, 100_000_000)])
+    kw = dict(size=(32, 24), min_baseline=0.08, blur_sigma=0.0, log=lambda *_: None)
+    tf_xs = [f.pose[0, 3] for f in load_survey(str(tmp_path / "bag"), poses="tf", **kw).frames]
+    rl = load_survey(str(tmp_path / "bag"), poses="relocalize", reloc_poses=reloc, **kw)
+    rl_xs = [f.pose[0, 3] for f in rl.frames]
+    assert len(rl_xs) == len(tf_xs) > 5
+    assert np.isclose(rl_xs[0], 0.2 + 0.05) and np.isclose(tf_xs[0], 0.2 + 0.05 + 0.3)
+
+
+def test_matrix_quaternion_round_trip():
+    from agrobot_voxel_mapping.bag_io import matrix_to_quat, quat_to_matrix
+    rng = np.random.default_rng(0)
+    for q in rng.normal(size=(20, 4)):
+        q /= np.linalg.norm(q)
+        R = quat_to_matrix(*q)
+        assert np.allclose(quat_to_matrix(*matrix_to_quat(R)), R, atol=1e-9)
