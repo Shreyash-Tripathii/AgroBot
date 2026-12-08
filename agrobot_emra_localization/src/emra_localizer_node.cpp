@@ -75,6 +75,12 @@ public:
     d("range_max", rclcpp::ParameterValue(8.0));
     d("sigma_hit", rclcpp::ParameterValue(0.1));
     d("max_field_dist", rclcpp::ParameterValue(0.5));
+<<<<<<< HEAD
+=======
+    // scan de-skew: correct every beam for the robot's motion during the sweep (odometry at scan start and end)
+    d("deskew", rclcpp::ParameterValue(false));
+    d("scan_time_reversed", rclcpp::ParameterValue(false));   // beams measured from the last index to the first
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
     // global search
     d("global.screen_xy_step", rclcpp::ParameterValue(0.2));
     d("global.screen_th_step_deg", rclcpp::ParameterValue(10.0));
@@ -102,6 +108,13 @@ public:
     d("track.update_min_a", rclcpp::ParameterValue(0.02));
     d("track.update_max_interval_s", rclcpp::ParameterValue(1.0));
     d("track.min_score", rclcpp::ParameterValue(0.20));
+<<<<<<< HEAD
+=======
+    // a scan-match correction is applied only if it beats the odometry prediction's score by min_improvement, and
+    // then only `blend` of the way (1 = jump to it); suppresses the optimiser's scan-to-scan noise
+    d("track.min_improvement", rclcpp::ParameterValue(0.0));
+    d("track.blend", rclcpp::ParameterValue(1.0));
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
     d("track.gate_xy", rclcpp::ParameterValue(0.30));
     d("track.gate_th", rclcpp::ParameterValue(0.35));
     d("track.lost_scans", rclcpp::ParameterValue(15));
@@ -133,6 +146,11 @@ protected:
     publish_tf_ = b("publish_tf"); tf_tol_ = f("transform_tolerance");
     max_beams_ = i("max_beams"); range_min_ = f("range_min"); range_max_ = f("range_max");
     sigma_ = f("sigma_hit"); max_field_dist_ = f("max_field_dist");
+<<<<<<< HEAD
+=======
+    deskew_ = b("deskew"); scan_reversed_ = b("scan_time_reversed");
+    min_improve_ = f("track.min_improvement"); blend_ = std::clamp(f("track.blend"), 0.0, 1.0);
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
     gp_.screen_xy_step = f("global.screen_xy_step"); gp_.screen_th_step_deg = f("global.screen_th_step_deg");
     gp_.screen_beams = i("global.screen_beams"); gp_.min_clearance = f("global.min_clearance");
     gp_.num_seeds = i("global.num_seeds"); gp_.min_score = f("global.min_score"); gp_.min_ratio = f("global.min_ratio");
@@ -265,9 +283,27 @@ private:
     if (!active_ || field_.empty()) {return;}
     Pose2 lidar, odom;
     if (!lidarPose(scan->header.frame_id, lidar) || !odomAt(scan->header.stamp, odom)) {return;}
+<<<<<<< HEAD
     const loc::ScanPoints pts = loc::makeScanPoints(scan->ranges.data(), static_cast<int>(scan->ranges.size()),
       scan->angle_min, scan->angle_increment, std::max<double>(range_min_, scan->range_min),
       std::min<double>(range_max_, scan->range_max), lidar, max_beams_);
+=======
+    const int n = static_cast<int>(scan->ranges.size());
+    Pose2 motion;                                  // robot motion during the sweep, in the base frame at the stamp
+    if (deskew_) {
+      const double dur = scan->scan_time > 0.0f ? scan->scan_time : scan->time_increment * std::max(0, n - 1);
+      try {
+        const Pose2 end = fromTf(tf_buffer_->lookupTransform(odom_frame_, base_frame_,
+          rclcpp::Time(scan->header.stamp) + rclcpp::Duration::from_seconds(dur), 50ms).transform);
+        motion = loc::between(odom, end);
+      } catch (const tf2::TransformException & e) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "de-skew skipped (no odometry at scan end): %s", e.what());
+      }
+    }
+    const loc::ScanPoints pts = loc::makeScanPoints(scan->ranges.data(), n,
+      scan->angle_min, scan->angle_increment, std::max<double>(range_min_, scan->range_min),
+      std::min<double>(range_max_, scan->range_max), lidar, max_beams_, motion, scan_reversed_);
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
     if (pts.size() < 30) {return;}
     const rclcpp::Time stamp(scan->header.stamp);
 
@@ -398,7 +434,16 @@ private:
       std::abs(loc::wrapAngle(r.pose.th - pred.th)) <= gate_th_;
     const loc::LossDetector::Verdict v = loss_.update(r.score, in_gate);
     if (!v.weak) {
+<<<<<<< HEAD
       setPose(r.pose, odom, r, stamp);
+=======
+      Pose2 p = pred;                               // no clear improvement over odometry: keep the prediction
+      if (r.score - field_.score(pred, pts) >= min_improve_) {
+        p = {pred.x + blend_ * (r.pose.x - pred.x), pred.y + blend_ * (r.pose.y - pred.y),
+          loc::wrapAngle(pred.th + blend_ * loc::wrapAngle(r.pose.th - pred.th))};
+      }
+      setPose(p, odom, r, stamp);
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
     } else {
       loc::LocalResult keep = r;
       keep.cov_xx = keep.cov_yy = 0.05; keep.cov_tt = 0.05;
@@ -547,6 +592,11 @@ private:
   double spin_max_{1.57}, spin_speed_{0.3}, spin_win_ratio_{1.3};
   int spin_min_scans_{3}, max_beams_{180};
   double upd_d_{0.02}, upd_a_{0.02}, upd_t_{1.0}, gate_xy_{0.3}, gate_th_{0.35};
+<<<<<<< HEAD
+=======
+  bool deskew_{false}, scan_reversed_{false};
+  double min_improve_{0.0}, blend_{1.0};
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   loc::GlobalParams gp_;
   loc::LocalParams lp_;
   // state

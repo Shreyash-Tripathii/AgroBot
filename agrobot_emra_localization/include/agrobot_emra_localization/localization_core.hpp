@@ -30,10 +30,20 @@ struct ScanPoints
   size_t size() const {return x.size();}
 };
 
+<<<<<<< HEAD
 // ranges in the lidar frame; lidar pose in the base frame; keeps at most max_beams evenly spread valid beams
 ScanPoints makeScanPoints(
   const float * ranges, int n, double angle_min, double angle_inc, double range_min, double range_max,
   const Pose2 & lidar_in_base, int max_beams);
+=======
+// ranges in the lidar frame; lidar pose in the base frame; keeps at most max_beams evenly spread valid beams.
+// motion: base displacement during the whole scan, in the base frame at the scan stamp (zero = no de-skew). Each beam
+// is moved by the fraction of it that had happened when the beam was measured; beams are measured in index order,
+// or from the last index to the first when time_reversed (sllidar_ros2 publishes them reversed).
+ScanPoints makeScanPoints(
+  const float * ranges, int n, double angle_min, double angle_inc, double range_min, double range_max,
+  const Pose2 & lidar_in_base, int max_beams, const Pose2 & motion = Pose2{}, bool time_reversed = false);
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
 ScanPoints subsample(const ScanPoints & s, int max_beams);
 
 class LikelihoodField

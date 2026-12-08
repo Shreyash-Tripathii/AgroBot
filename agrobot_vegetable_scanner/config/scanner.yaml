@@ -1,0 +1,62 @@
+# canopy_scanner + crop_registry parameters (real robot and simulation).
+canopy_scanner:
+  ros__parameters:
+    scan_side: left               # left | right (ros2 param set /canopy_scanner scan_side right)
+    rate_hz: 20.0
+    row_distance: 0.5             # m from the arm to the row face (camera footprint -> sweep rate)
+    # stop the base while centring / peeking (Nav2 /speed_limit; 0 = "no limit" there, hence a tiny value)
+    pause_base: true
+    pause_speed: 0.001
+    pause_budget_s: 50.0          # paused at most this long within any pause_window_s, so Nav2's progress checker
+    pause_window_s: 60.0          # (0.2 m per 60 s, nav2_params*.yaml) never aborts the goal
+    coverage_speed_limit: true    # while sweeping, cap the base so footprints overlap at the detector's real rate
+    frames_per_sweep: 8.0         # detector frames per sweep period (1 Hz detector -> 0.125 Hz sweep, ~0.05 m/s)
+    # sweep (hobby servos: slow)
+    side_yaw: 1.15                # rad |yaw| while sweeping; leaves room to follow a target backwards
+    scan_shoulder: 0.2
+    sweep_center: 0.35            # rad wrist pitch (+ = down) at the canopy centre
+    sweep_amplitude: 0.30
+    f_min: 0.05
+    f_max: 0.20
+    overlap: 0.3
+    k_track: 1.5
+    max_vel: 0.35                 # rad/s per joint (MG90 / MG995)
+    max_acc: 0.8                  # rad/s^2 per joint
+    # PID on the projected angle error (tuned for no overshoot with a ~1 Hz, 0.6 s-latency detector)
+    kp: 1.0
+    ki: 0.1
+    kd: 0.08
+    i_limit: 0.15
+    d_alpha: 0.3
+    # verification
+    min_trigger_conf: 0.15
+    high_conf_thresh: 0.80
+    border_margin_px: 12.0
+    center_tol_px: 30.0
+    confirm_frames: 2             # centred, confident fresh detections in a row
+    settle_vel: 0.05
+    match_radius: 0.12            # m: detection belongs to the target
+    visited_radius: 0.15          # m: handled vegetables are not centred again
+    center_timeout_s: 10.0
+    lost_timeout_s: 4.0
+    # occlusion handling
+    peek_shoulders: [0.0, 0.8]    # look from above (arm upright, camera highest), then from below (leaning in)
+    peek_hold_s: 4.0
+    advance_dist: 0.08            # m the base creeps on before a re-check
+    max_advances: 2
+    advance_timeout_s: 15.0
+    recheck_timeout_s: 5.0        # after an advance: centre and look this long, no more peeks
+    yaw_limit: 1.49               # rad reachable (joint limit - Servo margin)
+    wrist_limit: 1.49
+    shoulder_limit: 1.49
+
+crop_registry:
+  ros__parameters:
+    map_frame: map
+    odom_frame: odom
+    min_conf: 0.30
+    d_max: 2.0
+    merge_radius: 0.12
+    confirm_count: 3
+    latency_s: 0.25               # s a detection waits before localisation (TF catches up)
+    data_dir: ~/agrobot_crop_registry

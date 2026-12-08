@@ -34,6 +34,11 @@ Skid-steer agricultural robot, **ROS 2 Jazzy**, split over two Raspberry Pis. Th
 | `agrobot_emra_controller` | optional Nav2 *local controller* plugin (Enhanced Mud Ring Algorithm trajectory optimiser, 20 Hz); enabled with `controller:=emra`; includes the task scripts `scripts/tasks/t0..t5` (sim / HIL / real trials) |
 | `agrobot_telemetry` | Foxglove: `foxglove.launch.py`, `telemetry_monitor.py`, `arm_commander.py`, `autonomy_manager.py`, layout generator, RViz config |
 | `agrobot_gazebo` | Gazebo Harmonic sim of the same ros2_control stack (`sim.launch.py`, worlds, `generate_field_world.py`) |
+<<<<<<< HEAD
+=======
+| `agrobot_vegetable_scanner` | crop scanner: `veg_maturity` detector (moved from `~/vegetable-maturity-detector`), `canopy_scanner` (sweep + IBVS via moveit_servo), `crop_registry` (ray / row-plane localisation, SQLite), `sim_validation.launch.py` + `agricultural_row` world with ground truth; see its README |
+| `agrobot_voxel_mapping` | offline 3D voxel map from the arm camera (multi-view stereo with EMRA + arm poses) from a survey bag; feeds Nav2 costmaps (`voxel_map:=` on `autonomy*.launch.py`) and MoveIt's planning scene; `build_voxel_map.py`, `evaluate_map.py` (sim ground truth), `voxel_map_server.py`; see its README |
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
 
 ## What runs on each RPi (systemd services)
 
@@ -121,7 +126,13 @@ ros2 launch agrobot_telemetry foxglove.launch.py sim:=true studio:=true        #
 ros2 launch agrobot_telemetry telemetry.launch.py sim:=true                    # RViz window
 ros2 run teleop_twist_keyboard teleop_twist_keyboard                           # drive via /cmd_vel
 ```
+<<<<<<< HEAD
 `agrobot_gazebo/scripts/generate_field_world.py` builds the crop-field world. To stop the sim, use a script file; a
+=======
+`agrobot_gazebo/scripts/generate_field_world.py` builds the crop-field world.
+Crop scanner validation (Gazebo + Nav2 + scanner, drives the row and prints recall / RMSE / dedup):
+`ros2 launch agrobot_vegetable_scanner sim_validation.launch.py [gui:=false]`. To stop the sim, use a script file; a
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
 `pkill -f <pattern>` typed in the same command line matches and kills its own shell.
 
 ## Build and deploy

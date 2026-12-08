@@ -1,0 +1,313 @@
+{
+  "configById": {
+    "3D!0557359": {
+      "layers": {
+        "ff4a0084-7031-9a22-d9cf-3d14af485977": {
+          "layerId": "foxglove.Grid",
+          "instanceId": "ff4a0084-7031-9a22-d9cf-3d14af485977",
+          "visible": true,
+          "label": "Grid",
+          "frameLocked": true,
+          "size": 30,
+          "divisions": 30,
+          "lineWidth": 1,
+          "color": "#3a4a5c",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        },
+        "51d146a5-f2e5-bec8-2581-0535ab439b1a": {
+          "layerId": "foxglove.Urdf",
+          "instanceId": "51d146a5-f2e5-bec8-2581-0535ab439b1a",
+          "visible": true,
+          "label": "AgroBot",
+          "sourceType": "topic",
+          "topic": "/robot_description",
+          "url": "",
+          "filePath": "",
+          "parameter": "",
+          "framePrefix": "",
+          "displayMode": "auto",
+          "fallbackColor": "#ffffff",
+          "order": 2
+        }
+      },
+      "cameraState": {
+        "perspective": true,
+        "distance": 3.0,
+        "phi": 55,
+        "thetaOffset": 20,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.01,
+        "far": 2000
+      },
+      "followMode": "follow-position",
+      "followTf": "base_footprint",
+      "scene": {
+        "backgroundColor": "#12161c",
+        "enableStats": false,
+        "labelScaleFactor": 1,
+        "transforms": {
+          "showLabel": false,
+          "editable": false,
+          "axisScale": 0.2,
+          "lineWidth": 0.02
+        }
+      },
+      "topics": {
+        "/registry/markers": {
+          "visible": true
+        },
+        "/voxel_map/cloud": {
+          "visible": true,
+          "colorMode": "colormap",
+          "colorField": "z",
+          "colorMap": "turbo",
+          "pointSize": 4,
+          "pointShape": "square",
+          "decayTime": 0
+        },
+        "/scan": {
+          "visible": true,
+          "colorMode": "flat",
+          "flatColor": "#22d3eeff",
+          "pointSize": 2,
+          "pointShape": "circle",
+          "decayTime": 0.1
+        },
+        "/map": {
+          "visible": true,
+          "colorMode": "map",
+          "alpha": 0.6,
+          "frameLocked": true
+        },
+        "/plan": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.04,
+          "gradient": [
+            "#00e676ff",
+            "#00e676ff"
+          ]
+        }
+      },
+      "publish": {
+        "type": "pose",
+        "poseTopic": "/goal_pose",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26
+      },
+      "foxglovePanelTitle": "Crop registry (map)"
+    },
+    "Image!bbdaea3": {
+      "imageMode": {
+        "imageTopic": "/scanner/debug_image/compressed"
+      },
+      "foxglovePanelTitle": "Scanner (state, target, pixel error)"
+    },
+    "Image!21aed3d": {
+      "imageMode": {
+        "imageTopic": "/vegetable_maturity/image/compressed"
+      },
+      "foxglovePanelTitle": "Detector (maturity overlay)"
+    },
+    "Plot!834dfa0": {
+      "paths": [
+        {
+          "value": "/scanner/pixel_error.vector.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "u - cx",
+          "color": "#4e98e2",
+          "lineSize": 2,
+          "showLine": true
+        },
+        {
+          "value": "/scanner/pixel_error.vector.y",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "v - cy",
+          "color": "#f5774d",
+          "lineSize": 2,
+          "showLine": true
+        },
+        {
+          "value": "/scanner/pixel_error.vector.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "|e|",
+          "color": "#f7df71",
+          "lineSize": 2,
+          "showLine": true
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": false,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30,
+      "foxglovePanelTitle": "IBVS pixel error (px)",
+      "minYValue": -320,
+      "maxYValue": 320
+    },
+    "Plot!ba12e69": {
+      "paths": [
+        {
+          "value": "/arm_controller/controller_state.feedback.positions[0]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw",
+          "color": "#4e98e2",
+          "lineSize": 2,
+          "showLine": true
+        },
+        {
+          "value": "/arm_controller/controller_state.feedback.positions[1]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "shoulder",
+          "color": "#f5774d",
+          "lineSize": 2,
+          "showLine": true
+        },
+        {
+          "value": "/arm_controller/controller_state.feedback.positions[2]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "wrist",
+          "color": "#f7df71",
+          "lineSize": 2,
+          "showLine": true
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": false,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30,
+      "foxglovePanelTitle": "Arm joints (rad)",
+      "minYValue": -1.7,
+      "maxYValue": 1.7
+    },
+    "Indicator!9ed39e2": {
+      "path": "/scanner/state.data",
+      "style": "background",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "scanner: no data",
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "SWEEP",
+          "color": "#2563eb",
+          "label": "SWEEP"
+        },
+        {
+          "operator": "=",
+          "rawValue": "IBVS_CENTER",
+          "color": "#f59e0b",
+          "label": "IBVS_CENTER"
+        },
+        {
+          "operator": "=",
+          "rawValue": "OCCLUSION_PEEK",
+          "color": "#db2777",
+          "label": "OCCLUSION_PEEK"
+        }
+      ],
+      "foxglovePanelTitle": "Scanner state"
+    },
+    "RawMessages!4465010": {
+      "topicPath": "/registry/stats.data",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "foxglovePanelTitle": "Registry stats (JSON)"
+    },
+    "RosOut!dc1d71b": {
+      "searchTerms": [
+        "canopy_scanner",
+        "crop_registry",
+        "vegetable_detector"
+      ],
+      "minLogLevel": 2,
+      "foxglovePanelTitle": "Scanner log"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "first": {
+      "direction": "column",
+      "first": "3D!0557359",
+      "second": {
+        "direction": "row",
+        "first": "Plot!834dfa0",
+        "second": "Plot!ba12e69",
+        "splitPercentage": 50
+      },
+      "splitPercentage": 66
+    },
+    "second": {
+      "direction": "column",
+      "first": {
+        "direction": "column",
+        "first": "Indicator!9ed39e2",
+        "second": "Image!bbdaea3",
+        "splitPercentage": 8
+      },
+      "second": {
+        "direction": "column",
+        "first": "Image!21aed3d",
+        "second": {
+          "direction": "row",
+          "first": "RawMessages!4465010",
+          "second": "RosOut!dc1d71b",
+          "splitPercentage": 45
+        },
+        "splitPercentage": 55
+      },
+      "splitPercentage": 52
+    },
+    "splitPercentage": 55
+  }
+}

@@ -1085,7 +1085,11 @@ void ESP32SystemInterface::log_timing_summary(SteadyClock::time_point now)
     "Timing (10 s): read max %.2f ms, write max %.2f ms, write period max %.1f ms, "
     "servo frames %lu | ESP32: up %lu s, rx pass max %u us, PID period max %.1f ms, "
     "wd trips %u, bad ck %u, skipped %u, mutex miss %u | host: cmd step max %.2f rad/s, kp max %.1f, "
+<<<<<<< HEAD
     "write fails %lu | esp32 pid: frames %lu, target mismatch max %.2f, saturated %lu, late %lu, seq gaps %lu.";
+=======
+    "write fails %lu.";
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   const auto & st = last_status_;
   if (slow) {
     RCLCPP_WARN(logger_, fmt, max_read_us_ / 1000.0, max_write_us_ / 1000.0,
@@ -1094,9 +1098,13 @@ void ESP32SystemInterface::log_timing_summary(SteadyClock::time_point now)
       st.max_pid_period_us / 1000.0, static_cast<unsigned>(st.watchdog_trips),
       static_cast<unsigned>(st.rx_bad_checksum), static_cast<unsigned>(st.rx_skipped_bytes),
       static_cast<unsigned>(st.pid_mutex_misses), max_cmd_step_, max_kp_sent_,
+<<<<<<< HEAD
       static_cast<unsigned long>(write_fail_window_), static_cast<unsigned long>(debug_frames_),
       max_target_mismatch_, static_cast<unsigned long>(saturated_cycles_),
       static_cast<unsigned long>(late_cycles_), static_cast<unsigned long>(debug_seq_gaps_));
+=======
+      static_cast<unsigned long>(write_fail_window_));
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   } else {
     RCLCPP_INFO(logger_, fmt, max_read_us_ / 1000.0, max_write_us_ / 1000.0,
       max_write_period_us_ / 1000.0, static_cast<unsigned long>(servo_frames_window_),
@@ -1104,16 +1112,23 @@ void ESP32SystemInterface::log_timing_summary(SteadyClock::time_point now)
       st.max_pid_period_us / 1000.0, static_cast<unsigned>(st.watchdog_trips),
       static_cast<unsigned>(st.rx_bad_checksum), static_cast<unsigned>(st.rx_skipped_bytes),
       static_cast<unsigned>(st.pid_mutex_misses), max_cmd_step_, max_kp_sent_,
+<<<<<<< HEAD
       static_cast<unsigned long>(write_fail_window_), static_cast<unsigned long>(debug_frames_),
       max_target_mismatch_, static_cast<unsigned long>(saturated_cycles_),
       static_cast<unsigned long>(late_cycles_), static_cast<unsigned long>(debug_seq_gaps_));
+=======
+      static_cast<unsigned long>(write_fail_window_));
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
   }
   max_read_us_ = max_write_us_ = max_write_period_us_ = 0.0;
   servo_frames_window_ = 0;
   max_cmd_step_ = max_kp_sent_ = 0.0;
   write_fail_window_ = 0;
+<<<<<<< HEAD
   max_target_mismatch_ = 0.0;
   saturated_cycles_ = late_cycles_ = debug_frames_ = debug_seq_gaps_ = 0;
+=======
+>>>>>>> 7200076ac0c03d8e653ff471ba1a25b68ba8c457
 }
 
 bool ESP32SystemInterface::write_all(const uint8_t * raw, std::size_t len)

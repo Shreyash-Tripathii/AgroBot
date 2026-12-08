@@ -52,6 +52,14 @@ TOPIC_TYPES = {
     '/lidar_manager/state': 'std_msgs/msg/String',
     '/lidar_manager/status': 'std_msgs/msg/String',
     '/lidar_manager/log': 'rcl_interfaces/msg/Log',
+    '/voxel_map/cloud': 'sensor_msgs/msg/PointCloud2',
+    '/voxel_obstacles': 'nav_msgs/msg/OccupancyGrid',
+    '/registry/markers': 'visualization_msgs/msg/MarkerArray',
+    '/registry/stats': 'std_msgs/msg/String',
+    '/scanner/state': 'std_msgs/msg/String',
+    '/scanner/pixel_error': 'geometry_msgs/msg/Vector3Stamped',
+    '/scanner/debug_image/compressed': 'sensor_msgs/msg/CompressedImage',
+    '/vegetable_maturity/image/compressed': 'sensor_msgs/msg/CompressedImage',
 }
 PALETTE = ['#4e98e2', '#f5774d', '#f7df71', '#5cd6a9', '#cb7de8', '#e86a8c']
 
@@ -112,7 +120,7 @@ def panel_3d():
         'topics': {
             '/scan': {'visible': True, 'colorMode': 'flat', 'flatColor': '#22d3eeff',
                       'pointSize': 3, 'pointShape': 'circle', 'decayTime': 0.1},
-            '/map': {'visible': True, 'colorMode': 'map', 'alpha': 0.85, 'frameLocked': False},
+            '/map': {'visible': True, 'colorMode': 'map', 'alpha': 0.85, 'frameLocked': True},  # current map->odom, not the stale one at the latched map's stamp
             '/local_costmap/costmap': {'visible': True, 'colorMode': 'costmap', 'alpha': 0.45,
                                        'frameLocked': True},
             '/global_costmap/costmap': {'visible': False, 'colorMode': 'costmap', 'alpha': 0.35},
@@ -337,8 +345,64 @@ def autonomy():
             'playbackConfig': {'speed': 1}, 'layout': layout}
 
 
+def crop_scanner():
+    """agrobot_vegetable_scanner: registry markers + row planes + live ray in 3D, scanner overlay image, IBVS error
+    and arm joint plots, state indicator, registry stats and logs."""
+    ids = {k: pid(*k.split(':')) for k in (
+        '3D:crops', 'Image:scanner', 'Image:detector', 'Plot:pixerr', 'Plot:armpos', 'Indicator:state',
+        'RawMessages:stats', 'RosOut:log')}
+    p3 = panel_3d()
+    p3['topics'] = {
+        '/registry/markers': {'visible': True},
+        # 3D voxel map (agrobot_voxel_mapping voxel_map_server): occupied voxel centres, coloured by height
+        '/voxel_map/cloud': {'visible': True, 'colorMode': 'colormap', 'colorField': 'z', 'colorMap': 'turbo',
+                             'pointSize': 4, 'pointShape': 'square', 'decayTime': 0},
+        '/scan': {'visible': True, 'colorMode': 'flat', 'flatColor': '#22d3eeff', 'pointSize': 2,
+                  'pointShape': 'circle', 'decayTime': 0.1},
+        '/map': {'visible': True, 'colorMode': 'map', 'alpha': 0.6, 'frameLocked': True},
+        '/plan': {'visible': True, 'type': 'line', 'lineWidth': 0.04, 'gradient': ['#00e676ff', '#00e676ff']},
+    }
+    p3['cameraState'].update({'distance': 3.0, 'phi': 55, 'thetaOffset': 20})
+    p3['foxglovePanelTitle'] = 'Crop registry (map)'
+    cfg = {
+        ids['3D:crops']: p3,
+        ids['Image:scanner']: {'imageMode': {'imageTopic': '/scanner/debug_image/compressed'},
+                               'foxglovePanelTitle': 'Scanner (state, target, pixel error)'},
+        ids['Image:detector']: {'imageMode': {'imageTopic': '/vegetable_maturity/image/compressed'},
+                                'foxglovePanelTitle': 'Detector (maturity overlay)'},
+        ids['Plot:pixerr']: plot('IBVS pixel error (px)', [
+            ('u - cx', '/scanner/pixel_error.vector.x'), ('v - cy', '/scanner/pixel_error.vector.y'),
+            ('|e|', '/scanner/pixel_error.vector.z')], y_min=-320, y_max=320),
+        ids['Plot:armpos']: plot('Arm joints (rad)', [
+            ('yaw', '/arm_controller/controller_state.feedback.positions[0]'),
+            ('shoulder', '/arm_controller/controller_state.feedback.positions[1]'),
+            ('wrist', '/arm_controller/controller_state.feedback.positions[2]')], y_min=-1.7, y_max=1.7),
+        ids['Indicator:state']: {
+            'path': '/scanner/state.data', 'style': 'background', 'fallbackColor': '#6b7280',
+            'fallbackLabel': 'scanner: no data', 'rules': [
+                {'operator': '=', 'rawValue': 'SWEEP', 'color': '#2563eb', 'label': 'SWEEP'},
+                {'operator': '=', 'rawValue': 'IBVS_CENTER', 'color': '#f59e0b', 'label': 'IBVS_CENTER'},
+                {'operator': '=', 'rawValue': 'OCCLUSION_PEEK', 'color': '#db2777', 'label': 'OCCLUSION_PEEK'}],
+            'foxglovePanelTitle': 'Scanner state'},
+        ids['RawMessages:stats']: {'topicPath': '/registry/stats.data', 'diffEnabled': False,
+                                   'diffMethod': 'custom', 'diffTopicPath': '', 'showFullMessageForDiff': False,
+                                   'foxglovePanelTitle': 'Registry stats (JSON)'},
+        ids['RosOut:log']: {'searchTerms': ['canopy_scanner', 'crop_registry', 'vegetable_detector'],
+                            'minLogLevel': 2, 'foxglovePanelTitle': 'Scanner log'},
+    }
+    left = split('column', ids['3D:crops'], split('row', ids['Plot:pixerr'], ids['Plot:armpos'], 50), 66)
+    right = split('column', split('column', ids['Indicator:state'], ids['Image:scanner'], 8),
+                  split('column', ids['Image:detector'], split('row', ids['RawMessages:stats'], ids['RosOut:log'],
+                                                               45), 55), 52)
+    return {'configById': cfg, 'globalVariables': {}, 'userNodes': {},
+            'playbackConfig': {'speed': 1}, 'layout': split('row', left, right, 55)}
+
+
 LAYOUTS = {'agrobot_mission_control.json': mission_control, 'agrobot_engineering.json': engineering,
-           'agrobot_autonomy.json': autonomy}
+           'agrobot_autonomy.json': autonomy, 'agrobot_crop_scanner.json': crop_scanner}
+# extra copies of a layout elsewhere in the repo (the scanner package ships its own)
+COPIES = {'agrobot_crop_scanner.json': os.path.join(HERE, '..', '..', 'agrobot_vegetable_scanner', 'foxglove',
+                                                    'foxglove_layout.json')}
 
 
 # ----------------------------------------------------------------------------- checking
@@ -430,6 +494,11 @@ def main():
             json.dump(builder(), f, indent=2)
             f.write('\n')
         print('wrote', os.path.normpath(path))
+        if fname in COPIES:
+            with open(COPIES[fname], 'w') as f:
+                json.dump(builder(), f, indent=2)
+                f.write('\n')
+            print('wrote', os.path.normpath(COPIES[fname]))
 
 
 if __name__ == '__main__':
