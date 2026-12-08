@@ -1,0 +1,25 @@
+# Overlay for nav2_params*.yaml (loaded last by autonomy*.launch.py when voxel_map:=<dir> is given): adds the 3D map's
+# obstacle footprint (voxel_map_server /voxel_obstacles) to both costmaps. use_maximum: only lethal cells are added;
+# the layer's other cells are "unknown" (-1) and leave the lidar / static / sonar layers untouched.
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      plugins: ["obstacle_layer", "voxel_map_layer", "sonar_layer", "inflation_layer"]
+      voxel_map_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_topic: /voxel_obstacles
+        map_subscribe_transient_local: true
+        subscribe_to_updates: false
+        use_maximum: true
+        trinary_costmap: true
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      plugins: ["static_layer", "voxel_map_layer", "obstacle_layer", "sonar_layer", "inflation_layer"]
+      voxel_map_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_topic: /voxel_obstacles
+        map_subscribe_transient_local: true
+        subscribe_to_updates: false
+        use_maximum: true
+        trinary_costmap: true

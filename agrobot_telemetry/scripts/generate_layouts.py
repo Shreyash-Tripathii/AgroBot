@@ -52,6 +52,8 @@ TOPIC_TYPES = {
     '/lidar_manager/state': 'std_msgs/msg/String',
     '/lidar_manager/status': 'std_msgs/msg/String',
     '/lidar_manager/log': 'rcl_interfaces/msg/Log',
+    '/voxel_map/cloud': 'sensor_msgs/msg/PointCloud2',
+    '/voxel_obstacles': 'nav_msgs/msg/OccupancyGrid',
     '/registry/markers': 'visualization_msgs/msg/MarkerArray',
     '/registry/stats': 'std_msgs/msg/String',
     '/scanner/state': 'std_msgs/msg/String',
@@ -118,7 +120,7 @@ def panel_3d():
         'topics': {
             '/scan': {'visible': True, 'colorMode': 'flat', 'flatColor': '#22d3eeff',
                       'pointSize': 3, 'pointShape': 'circle', 'decayTime': 0.1},
-            '/map': {'visible': True, 'colorMode': 'map', 'alpha': 0.85, 'frameLocked': False},
+            '/map': {'visible': True, 'colorMode': 'map', 'alpha': 0.85, 'frameLocked': True},  # current map->odom, not the stale one at the latched map's stamp
             '/local_costmap/costmap': {'visible': True, 'colorMode': 'costmap', 'alpha': 0.45,
                                        'frameLocked': True},
             '/global_costmap/costmap': {'visible': False, 'colorMode': 'costmap', 'alpha': 0.35},
@@ -352,9 +354,12 @@ def crop_scanner():
     p3 = panel_3d()
     p3['topics'] = {
         '/registry/markers': {'visible': True},
+        # 3D voxel map (agrobot_voxel_mapping voxel_map_server): occupied voxel centres, coloured by height
+        '/voxel_map/cloud': {'visible': True, 'colorMode': 'colormap', 'colorField': 'z', 'colorMap': 'turbo',
+                             'pointSize': 4, 'pointShape': 'square', 'decayTime': 0},
         '/scan': {'visible': True, 'colorMode': 'flat', 'flatColor': '#22d3eeff', 'pointSize': 2,
                   'pointShape': 'circle', 'decayTime': 0.1},
-        '/map': {'visible': True, 'colorMode': 'map', 'alpha': 0.6, 'frameLocked': False},
+        '/map': {'visible': True, 'colorMode': 'map', 'alpha': 0.6, 'frameLocked': True},
         '/plan': {'visible': True, 'type': 'line', 'lineWidth': 0.04, 'gradient': ['#00e676ff', '#00e676ff']},
     }
     p3['cameraState'].update({'distance': 3.0, 'phi': 55, 'thetaOffset': 20})

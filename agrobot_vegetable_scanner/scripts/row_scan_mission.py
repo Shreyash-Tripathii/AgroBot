@@ -70,7 +70,7 @@ def main() -> int:
     start_x, end_x, lane_y = p("start_x", 0.3).value, p("end_x", 5.9).value, p("lane_y", 0.0).value
     db = os.path.expanduser(p("db", "~/agrobot_crop_registry/sim/crop_registry.db").value)
     report = os.path.expanduser(p("report", "~/agrobot_crop_registry/sim/validation_report.json").value)
-    nav.waitUntilNav2Active(localizer="amcl")
+    nav.waitUntilNav2Active(localizer=p("localizer", "amcl").value)     # "emra_localizer" with the EMRA stack
     # scanning speed: slow enough for the sweep to cover the canopy (sim defaults are 0.5 m/s)
     set_params(nav, "/controller_server", {"FollowPath.max_vel_x": speed, "FollowPath.max_speed_xy": speed})
     set_params(nav, "/velocity_smoother", {"max_velocity": [speed, 0.0, 1.0], "min_velocity": [-speed, 0.0, -1.0]})

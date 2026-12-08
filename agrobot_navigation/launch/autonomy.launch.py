@@ -8,6 +8,7 @@ Unified master launch file for agrobot_navigation:
   - mode:=localization  (Map Server + AMCL + global_localizer spin + Nav2)
   - global_localize:=false (localization mode without the global_localizer; pose via /initialpose)
   - controller:=dwb|emra  (local controller; emra = agrobot_emra_controller, needs the package built)
+  - voxel_map:=<dir>    (localization: 3D voxel map -> costmap obstacles + MoveIt planning scene, agrobot_voxel_mapping)
   - sim:=true           (Gazebo: use_sim_time, maps in maps/sim/, faster limits from sim_speed_overrides.yaml).
                          Combine with any mode:
                          ros2 launch agrobot_gazebo sim.launch.py  +  autonomy.launch.py sim:=true
@@ -207,6 +208,15 @@ def launch_setup(context, *args, **kwargs):
     slam_params_path = os.path.join(share_dir, 'config', 'slam_toolbox_params.yaml')
 
     actions = []
+
+    # optional 3D voxel map (agrobot_voxel_mapping): its obstacle footprint is added to both costmaps, and the map is
+    # served to MoveIt / Foxglove. Empty (default) = nothing changes.
+    voxel_map = os.path.expanduser(LaunchConfiguration('voxel_map').perform(context).strip())
+    if voxel_map and mode == 'localization':
+        nav2_files.append(os.path.join(get_package_share_directory('agrobot_voxel_mapping'), 'config',
+                                       'nav2_voxel_layer.yaml'))
+        actions.append(Node(package='agrobot_voxel_mapping', executable='voxel_map_server.py', name='voxel_map_server',
+                            output='screen', parameters=[{'map': voxel_map, 'use_sim_time': use_sim_time}]))
 
     # =========================================================================
     # MODE A: MAPPING (Manual or Autonomous Exploration)
@@ -410,6 +420,12 @@ def generate_launch_description():
             'sim',
             default_value='false',
             description='Gazebo simulation: implies use_sim_time and keeps maps in maps/sim/',
+        ),
+        DeclareLaunchArgument(
+            'voxel_map',
+            default_value='',
+            description="localization mode: directory (or voxels.npz) of a 3D voxel map from agrobot_voxel_mapping: "
+                        "adds its obstacle footprint to the costmaps and serves it to MoveIt; empty = off",
         ),
         OpaqueFunction(function=launch_setup),
     ])

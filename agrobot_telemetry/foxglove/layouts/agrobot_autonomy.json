@@ -91,7 +91,7 @@
           "visible": true,
           "colorMode": "map",
           "alpha": 0.85,
-          "frameLocked": false
+          "frameLocked": true
         },
         "/local_costmap/costmap": {
           "visible": true,

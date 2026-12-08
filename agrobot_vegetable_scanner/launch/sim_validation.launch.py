@@ -10,16 +10,17 @@ The registry starts empty on every run: data_dir (default ~/agrobot_crop_registr
 """
 import os
 import shutil
+import time
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, EmitEvent, IncludeLaunchDescription, OpaqueFunction,
-                            RegisterEventHandler, SetEnvironmentVariable, TimerAction)
+from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, IncludeLaunchDescription,
+                            OpaqueFunction, RegisterEventHandler, SetEnvironmentVariable, TimerAction)
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 PKG = get_package_share_directory("agrobot_vegetable_scanner")
@@ -41,8 +42,14 @@ def clear_registry(context, *args, **kwargs):
 
 def generate_launch_description():
     data_dir = LaunchConfiguration("data_dir")
+    is_emra = IfCondition(PythonExpression(["'", LaunchConfiguration("stack"), "' == 'emra'"]))
+    not_emra = IfCondition(PythonExpression(["'", LaunchConfiguration("stack"), "' != 'emra'"]))
+    bag = os.path.join(os.path.expanduser("~/agrobot_voxel_surveys"), "survey_" + time.strftime("%Y%m%d_%H%M%S"))
     mission = Node(package="agrobot_vegetable_scanner", executable="row_scan_mission.py", name="row_scan_mission",
                    output="screen", parameters=[{"use_sim_time": True, "speed": LaunchConfiguration("speed"),
+                                                 "localizer": PythonExpression(
+                                                     ["'emra_localizer' if '", LaunchConfiguration("stack"),
+                                                      "' == 'emra' else 'amcl'"]),
                                                  "db": [data_dir, "/crop_registry.db"],
                                                  "report": [data_dir, "/validation_report.json"]}])
     # textures (model://agro_textures) and the robot meshes (model://agrobot_description/meshes/...)
@@ -56,20 +63,36 @@ def generate_launch_description():
                               description="drive the lane automatically and print the validation report"),
         DeclareLaunchArgument("speed", default_value="0.12", description="m/s while scanning"),
         DeclareLaunchArgument("data_dir", default_value="~/agrobot_crop_registry/sim"),
+        DeclareLaunchArgument("stack", default_value="default",
+                              description="localisation / navigation stack: default (AMCL + DWB) | emra (EMRA localizer)"),
+        DeclareLaunchArgument("voxel_map", default_value="",
+                              description="voxel map directory (agrobot_voxel_mapping): costmap obstacles + MoveIt boxes"),
+        DeclareLaunchArgument("record", default_value="false",
+                              description="record a survey bag for agrobot_voxel_mapping (~/agrobot_voxel_surveys/)"),
         OpaqueFunction(function=clear_registry),
         SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", gz_path),
         include("agrobot_gazebo", "sim.launch.py", world=os.path.join(PKG, "worlds", "agricultural_row.sdf"),
                 gui=LaunchConfiguration("gui"), x=0.0, y=0.0, yaw=0.0),
-        TimerAction(period=12.0, actions=[
+        TimerAction(period=22.0, condition=not_emra, actions=[
             include("agrobot_navigation", "autonomy.launch.py", sim="true", mode="localization",
-                    map_name=os.path.join(PKG, "worlds", "agricultural_row_map"), global_localize="false", initial_pose="0.0,0.0,0.0")]),
-        TimerAction(period=15.0, actions=[
+                    map_name=os.path.join(PKG, "worlds", "agricultural_row_map"), global_localize="false",
+                    initial_pose="0.0,0.0,0.0", voxel_map=LaunchConfiguration("voxel_map"))]),
+        TimerAction(period=22.0, condition=is_emra, actions=[
+            include("agrobot_navigation", "autonomy_emra.launch.py", sim="true", mode="localization",
+                    map_name=os.path.join(PKG, "worlds", "agricultural_row_map"), initial_pose="0.0,0.0,0.0",
+                    voxel_map=LaunchConfiguration("voxel_map"))]),
+        # survey bag (compressed camera: the raw stream would be ~14 MB/s); TF carries the EMRA + arm poses
+        TimerAction(period=30.0, condition=IfCondition(LaunchConfiguration("record")), actions=[
+            ExecuteProcess(cmd=["ros2", "bag", "record", "-o", bag, "--use-sim-time", "/camera/image_raw/compressed",
+                                "/camera/camera_info", "/tf", "/tf_static", "/joint_states", "/ground_truth/poses",
+                                "/odometry/filtered", "/amcl_pose", "/scanner/state"], output="log")]),
+        TimerAction(period=24.0, actions=[
             include("agrobot_vegetable_scanner", "scanner.launch.py", sim="true", data_dir=data_dir,
                     scan_side="left")]),
         TimerAction(period=8.0, condition=IfCondition(LaunchConfiguration("foxglove")), actions=[
             Node(package="foxglove_bridge", executable="foxglove_bridge", name="foxglove_bridge", output="log",
                  parameters=[{"port": 8765, "address": "0.0.0.0", "use_sim_time": True}])]),
-        TimerAction(period=30.0, condition=IfCondition(LaunchConfiguration("mission")), actions=[mission]),
+        TimerAction(period=38.0, condition=IfCondition(LaunchConfiguration("mission")), actions=[mission]),
         # the run is over once the mission has printed its report
         RegisterEventHandler(OnProcessExit(target_action=mission, on_exit=[EmitEvent(event=Shutdown(
             reason="row_scan_mission finished"))]), condition=IfCondition(LaunchConfiguration("mission"))),

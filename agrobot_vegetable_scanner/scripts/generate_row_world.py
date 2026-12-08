@@ -23,6 +23,7 @@ import os
 import random
 from pathlib import Path
 
+import cv2
 import numpy as np
 import yaml
 from PIL import Image
@@ -34,6 +35,14 @@ COLOURS = {"red": ((0.78, 0.06, 0.04), "ripe"), "yellow": ((0.95, 0.78, 0.05), "
 
 
 # ---------------------------------------------------------------- textures
+GT: list = []        # every solid the world contains, in world coordinates (-> worlds/gt_geometry.yaml)
+
+
+def _gt(kind, x, y, z, rpy, size, group):
+    GT.append({"kind": kind, "pos": [round(float(x), 4), round(float(y), 4), round(float(z), 4)],
+               "rpy": [round(float(a), 4) for a in rpy], "size": [round(float(a), 4) for a in size], "group": group})
+
+
 def noise(rng: np.random.Generator, size: int, octaves=(4, 16, 64)) -> np.ndarray:
     out = np.zeros((size, size))
     for k, o in enumerate(octaves):
@@ -51,12 +60,24 @@ def write_textures(root: Path, rng: np.random.Generator) -> None:
         "<sdf version='1.9'>model.sdf</sdf><description>procedural textures</description></model>\n")
     (root / "model.sdf").write_text("<?xml version='1.0'?>\n<sdf version='1.9'><model name='agro_textures'>"
                                     "<static>true</static><link name='l'/></model></sdf>\n")
-    # low-saturation soils on purpose: the colour detector must not mistake lit soil for an orange capsicum
-    for name, base, var in (("soil", (0.30, 0.27, 0.24), 0.10), ("bed_soil", (0.22, 0.19, 0.17), 0.08)):
-        n = noise(rng, 512)[..., None]
-        grit = rng.random((512, 512, 1)) * 0.05
-        rgb = np.clip(np.array(base) * (1 - var) + n * var * 2 + grit, 0, 1)
-        Image.fromarray((rgb * 255).astype(np.uint8)).save(tex / f"{name}.png")
+    # Soil with detail at every scale (clods, pebbles, grit): stereo (and real soil) needs texture to match on. The
+    # chroma stays low on purpose: the colour detector must not mistake lit soil for an orange capsicum.
+    for old in ("soil.png", "bed_soil.png"):
+        (tex / old).unlink(missing_ok=True)
+    for name, base, mean, contrast, size in (("soil", (0.36, 0.33, 0.30), 0.40, 0.55, 1024),
+                                             ("bed_soil", (0.32, 0.29, 0.26), 0.30, 0.55, 512)):
+        n = np.zeros((size, size))
+        for k, o in enumerate((6, 16, 48, 128, 320, 800)):            # octaves: 30 cm .. 2 mm on a 2 m tile
+            if o > size:
+                continue
+            n += cv2.resize(rng.random((o, o)).astype(np.float32), (size, size), interpolation=cv2.INTER_CUBIC) * 0.75 ** k
+        n = (n - n.mean()) / n.std()
+        spk = cv2.GaussianBlur((rng.random((size, size)) < 0.015).astype(np.float32) * rng.normal(0, 1, (size, size)).astype(np.float32),
+                               (0, 0), 1.3)
+        n += 6.0 * spk / (spk.std() + 1e-9) * 0.35                    # pebbles / grit
+        lum = np.clip(mean * (1 + contrast * n / 2.0), 0.08, 1.0)[..., None]
+        rgb = np.clip(lum * (np.array(base) / np.mean(base)), 0, 1)
+        Image.fromarray((rgb * 255).astype(np.uint8)).save(tex / f"{name}.jpg", quality=90)
     n = noise(rng, 256, (8, 32))[..., None]
     leaf = np.clip(np.array((0.16, 0.40, 0.10)) + (n - 0.5) * 0.12, 0, 1)
     Image.fromarray((leaf * 255).astype(np.uint8)).save(tex / "leaf.png")
@@ -70,7 +91,31 @@ def pbr(rgb, roughness, albedo=None, spec=0.1) -> str:
             f"<pbr><metal>{amap}<roughness>{roughness}</roughness><metalness>0.0</metalness></metal></pbr></material>")
 
 
+def ground_tiles(mat: str, x0=-3.0, x1=9.0, y0=-3.0, y1=3.0, tile=2.0) -> str:
+    """Soil texture tiles (UV 0..1 over each tile, so the detail is ~1 mm / px) over the fenced field."""
+    out = []
+    for i in range(int(round((x1 - x0) / tile))):
+        for j in range(int(round((y1 - y0) / tile))):
+            out.append(f'      <visual name="soil_{i}_{j}"><pose>{x0 + (i + 0.5) * tile:.2f} {y0 + (j + 0.5) * tile:.2f} 0 0 0 0</pose>'
+                       f'<geometry><plane><normal>0 0 1</normal><size>{tile} {tile}</size></plane></geometry>{mat}</visual>\n')
+    return "".join(out)
+
+
+def bed(name, x, y, z, sx, sy, sz, mat, seg=0.4) -> str:
+    """Raised bed: one collision box and visuals in `seg` m segments (a texture stretched over 4.4 m has no detail)."""
+    _gt("box", x, y, z, (0, 0, 0), (sx, sy, sz), "bed")
+    n = max(1, int(round(sx / seg)))
+    w = sx / n
+    vis = "".join(
+        f"<visual name='v{k}'><pose>{-sx / 2 + (k + 0.5) * w:.3f} 0 0 0 0 0</pose><geometry><box><size>{w:.3f} {sy:.3f} {sz:.3f}"
+        f"</size></box></geometry>{mat}</visual>" for k in range(n))
+    return (f"    <model name='{name}'><static>true</static><pose>{x:.3f} {y:.3f} {z:.3f} 0 0 0</pose><link name='link'>"
+            f"<collision name='c'><geometry><box><size>{sx:.3f} {sy:.3f} {sz:.3f}</size></box></geometry></collision>"
+            f"{vis}</link></model>\n")
+
+
 def box(name, x, y, z, sx, sy, sz, mat, yaw=0.0, collide=True) -> str:
+    _gt("box", x, y, z, (0, 0, yaw), (sx, sy, sz), name.split("_")[0])
     g = f"<geometry><box><size>{sx:.3f} {sy:.3f} {sz:.3f}</size></box></geometry>"
     col = f"<collision name='c'>{g}</collision>" if collide else ""
     return (f"    <model name='{name}'><static>true</static><pose>{x:.3f} {y:.3f} {z:.3f} 0 0 {yaw:.3f}</pose>"
@@ -78,6 +123,7 @@ def box(name, x, y, z, sx, sy, sz, mat, yaw=0.0, collide=True) -> str:
 
 
 def cylinder(name, x, y, z, r, h, mat, collide=True) -> str:
+    _gt("cylinder", x, y, z, (0, 0, 0), (r, h), name.split("_")[0])
     g = f"<geometry><cylinder><radius>{r:.3f}</radius><length>{h:.3f}</length></cylinder></geometry>"
     col = f"<collision name='c'>{g}</collision>" if collide else ""
     return (f"    <model name='{name}'><static>true</static><pose>{x:.3f} {y:.3f} {z:.3f} 0 0 0</pose>"
@@ -90,19 +136,26 @@ def plant(name, x, y, side, rnd: random.Random, height: float, occlude_at=None) 
     leaf_mat = pbr((0.18, 0.45, 0.12), 0.55, "leaf.png", 0.15)
     vis = [f"<visual name='stem'><pose>0 0 {height / 2:.3f} 0 0 0</pose><geometry><cylinder><radius>0.008</radius>"
            f"<length>{height:.3f}</length></cylinder></geometry>{pbr((0.25, 0.42, 0.15), 0.7)}</visual>"]
+    _gt("cylinder", x, y, height / 2, (0, 0, 0), (0.008, height), "stem")
     for k in range(rnd.randint(9, 14)):
         a = rnd.uniform(0, 2 * math.pi)
         r = rnd.uniform(0.03, 0.09)
         z = rnd.uniform(0.25, 1.0) * height
+        lroll, lpitch = rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6)
+        lrx, lry = rnd.uniform(0.045, 0.07), rnd.uniform(0.02, 0.035)
+        _gt("ellipsoid", x + r * math.cos(a), y + r * math.sin(a), z, (round(lroll, 2), round(lpitch, 2), round(a, 2)),
+            (round(lrx, 3), round(lry, 3), 0.004), "leaf")
         vis.append(f"<visual name='leaf{k}'><pose>{r * math.cos(a):.3f} {r * math.sin(a):.3f} {z:.3f} "
-                   f"{rnd.uniform(-0.6, 0.6):.2f} {rnd.uniform(-0.6, 0.6):.2f} {a:.2f}</pose>"
-                   f"<geometry><ellipsoid><radii>{rnd.uniform(0.045, 0.07):.3f} {rnd.uniform(0.02, 0.035):.3f} 0.004"
+                   f"{lroll:.2f} {lpitch:.2f} {a:.2f}</pose>"
+                   f"<geometry><ellipsoid><radii>{lrx:.3f} {lry:.3f} 0.004"
                    f"</radii></ellipsoid></geometry>{leaf_mat}</visual>")
     if occlude_at is not None:   # one leaf in front of the fruit (towards the lane), offset so ~half stays visible
         ox, oy, oz = occlude_at
         dy = oy - side * 0.05 - y                  # 5 cm on the lane side of the fruit, in plant coordinates
-        vis.append(f"<visual name='occluder'><pose>{ox - x + rnd.choice((-0.03, 0.03)):.3f} {dy:.3f} {oz:.3f} "
-                   f"1.5708 0 {rnd.uniform(-0.3, 0.3):.2f}</pose><geometry><ellipsoid><radii>0.05 0.035 0.004"
+        ox_off, oyaw = rnd.choice((-0.03, 0.03)), rnd.uniform(-0.3, 0.3)
+        _gt("ellipsoid", ox + ox_off, y + dy, oz, (1.5708, 0, round(oyaw, 2)), (0.05, 0.035, 0.004), "leaf")
+        vis.append(f"<visual name='occluder'><pose>{ox - x + ox_off:.3f} {dy:.3f} {oz:.3f} "
+                   f"1.5708 0 {oyaw:.2f}</pose><geometry><ellipsoid><radii>0.05 0.035 0.004"
                    f"</radii></ellipsoid></geometry>{leaf_mat}</visual>")
     col = (f"<collision name='c'><pose>0 0 {height / 2:.3f} 0 0 0</pose><geometry><cylinder><radius>0.06</radius>"
            f"<length>{height:.3f}</length></cylinder></geometry></collision>")
@@ -111,6 +164,8 @@ def plant(name, x, y, side, rnd: random.Random, height: float, occlude_at=None) 
 
 
 def capsicum(name, x, y, z, colour) -> str:
+    _gt("ellipsoid", x, y, z, (0, 0, 0), (0.034, 0.034, 0.042), "capsicum")
+    _gt("cylinder", x, y, z + 0.045, (0, 0, 0), (0.006, 0.016), "capsicum")
     rgb = COLOURS[colour][0]
     return (f"    <model name='{name}'><static>true</static><pose>{x:.3f} {y:.3f} {z:.3f} 0 0 0</pose><link name='link'>"
             f"<visual name='fruit'><geometry><ellipsoid><radii>0.034 0.034 0.042</radii></ellipsoid></geometry>"
@@ -140,8 +195,9 @@ HEADER = """<?xml version="1.0"?>
     <model name="ground"><static>true</static><link name="link">
       <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
         <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
-      <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
-        {soil}</visual></link></model>
+      <visual name="visual"><pose>0 0 -0.003 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
+        {soil}</visual>
+{ground_tiles}    </link></model>
 """
 
 
@@ -162,14 +218,15 @@ def main() -> None:
     write_textures(PKG / "models" / "agro_textures", rng)
 
     face_y = a.bed_y - a.bed_width / 2 + 0.03          # capsicum centres: just inside the bed's lane edge
+    soil_mat = pbr((0.36, 0.33, 0.30), 0.95, "soil.jpg", 0.02)
     out = [HEADER.format(args=" ".join(f"{k}={v}" for k, v in sorted(vars(a).items()) ),
-                         soil=pbr((0.30, 0.27, 0.24), 0.95, "soil.png", 0.02))]
-    bed_mat = pbr((0.22, 0.19, 0.17), 0.95, "bed_soil.png", 0.02)
+                         soil=pbr((0.24, 0.22, 0.20), 0.95, spec=0.02), ground_tiles=ground_tiles(soil_mat))]
+    bed_mat = pbr((0.32, 0.29, 0.26), 0.95, "bed_soil.jpg", 0.02)
     xs = [a.x0 + 0.2 + i * a.plant_spacing for i in range(int((a.length - 0.4) / a.plant_spacing) + 1)]
     gt = []
     for side, row in ((1, "left"), (-1, "right")):
         y_bed = side * a.bed_y
-        out.append(box(f"bed_{row}", a.x0 + a.length / 2, y_bed, a.bed_height / 2, a.length, a.bed_width,
+        out.append(bed(f"bed_{row}", a.x0 + a.length / 2, y_bed, a.bed_height / 2, a.length, a.bed_width,
                        a.bed_height, bed_mat))
         fruit_plants = sorted(rnd.sample(range(len(xs)), a.per_row))
         for i, x in enumerate(xs):
@@ -206,6 +263,13 @@ def main() -> None:
     (PKG / "worlds" / "ground_truth.yaml").write_text(
         "# GENERATED by scripts/generate_row_world.py together with agricultural_row.sdf. Map frame = world frame.\n"
         + yaml.safe_dump({"seed": a.seed, "vegetables": gt}, sort_keys=False))
+    # every solid of the world for the 3D-map evaluation (agrobot_voxel_mapping/evaluate_map.py); the soil is a thin slab
+    _gt("box", (xa + xb) / 2, 0.0, -0.01, (0, 0, 0), (xb - xa + 2.0, 2 * half + 2.0, 0.02), "ground")
+    (PKG / "worlds" / "gt_geometry.yaml").write_text(
+        "# GENERATED by scripts/generate_row_world.py: the solids of agricultural_row.sdf in world (= map) coordinates.\n"
+        "# kind box: size = (sx, sy, sz); cylinder: (radius, length), axis z; ellipsoid: radii (rx, ry, rz).\n"
+        "# pose rpy is the SDF convention R = Rz(yaw) Ry(pitch) Rx(roll).\n"
+        + yaml.safe_dump({"seed": a.seed, "solids": GT}, sort_keys=False, default_flow_style=None))
     planes = {"visual_height": 0.5, "planes": {
         "left_row": {"point": [0.0, face_y, 0.0], "normal": [0.0, -1.0, 0.0],
                      "x_range": [a.x0 - 0.2, a.x0 + a.length + 0.2], "z_range": [0.0, 0.7]},

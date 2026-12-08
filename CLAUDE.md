@@ -35,6 +35,7 @@ Skid-steer agricultural robot, **ROS 2 Jazzy**, split over two Raspberry Pis. Th
 | `agrobot_telemetry` | Foxglove: `foxglove.launch.py`, `telemetry_monitor.py`, `arm_commander.py`, `autonomy_manager.py`, layout generator, RViz config |
 | `agrobot_gazebo` | Gazebo Harmonic sim of the same ros2_control stack (`sim.launch.py`, worlds, `generate_field_world.py`) |
 | `agrobot_vegetable_scanner` | crop scanner: `veg_maturity` detector (moved from `~/vegetable-maturity-detector`), `canopy_scanner` (sweep + IBVS via moveit_servo), `crop_registry` (ray / row-plane localisation, SQLite), `sim_validation.launch.py` + `agricultural_row` world with ground truth; see its README |
+| `agrobot_voxel_mapping` | offline 3D voxel map from the arm camera (multi-view stereo with EMRA + arm poses) from a survey bag; feeds Nav2 costmaps (`voxel_map:=` on `autonomy*.launch.py`) and MoveIt's planning scene; `build_voxel_map.py`, `evaluate_map.py` (sim ground truth), `voxel_map_server.py`; see its README |
 
 ## What runs on each RPi (systemd services)
 
