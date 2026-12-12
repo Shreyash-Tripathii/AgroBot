@@ -9,7 +9,7 @@ STACK=${1:?usage: $0 <emra|default> [speed] [A|B]}; SPEED=${2:-0.15}; ENV=${3:-A
 case $STACK in emra) LAUNCH=autonomy_emra.launch.py; CTRL=emra; LOC=emra;; default) LAUNCH=autonomy.launch.py; CTRL=dwb; LOC=amcl;; *) echo "stack must be emra or default"; exit 1;; esac
 HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/lib.sh"
 set -a; source /etc/default/agrobot; set +a
-load_ros; export CYCLONEDDS_URI=file:///home/$USER/cyclonedds.xml
+load_ros; [ -f /etc/default/agrobot ] && { set -a; . /etc/default/agrobot; set +a; }    # RMW / CYCLONEDDS_URI of the robot
 case $ENV in
   A) MAP=map_20261128_230036; S1="x 3.10  y 2.44  facing WEST (180 deg)"; GOAL="-0.933,0.073,0.0";;
   B) MAP=map_20261128_230950; S1="x -0.54  y 1.27  facing EAST (0 deg)"; GOAL="2.749,1.111,0.0";;

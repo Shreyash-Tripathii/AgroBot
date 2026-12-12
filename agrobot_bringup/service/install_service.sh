@@ -31,10 +31,10 @@ echo "$UNIT" > "/etc/systemd/system/$SVC.service"
 if [ ! -f /etc/default/agrobot ]; then cat > /etc/default/agrobot <<EOT
 # Settings for the agrobot-* services and agrobot_ctl.sh (restart the service after editing).
 AGROBOT_WS=$WS
-# The same on every machine of the robot (make ~/cyclonedds.xml with service/setup_dds.sh first):
+# The same on every machine of the robot (make the file with service/setup_dds.sh first):
 ROS_DOMAIN_ID=0
 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-CYCLONEDDS_URI=file:///home/$RUN_USER/cyclonedds.xml
+CYCLONEDDS_URI=file://$WS/data/dds/cyclonedds.xml
 # PC that receives the 3D surveys (survey_push.sh needs this RPi's ssh key on it), e.g. AGROBOT_PC=user@pc.local
 # AGROBOT_PC=
 # Extra hardware.launch.py arguments (hardware RPi), e.g. "use_arm:=false mock_imu:=true"

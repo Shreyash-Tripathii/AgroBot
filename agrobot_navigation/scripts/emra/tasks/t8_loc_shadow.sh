@@ -6,7 +6,7 @@
 #   ./t8_loc_shadow.sh [seconds=300]
 HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/lib.sh"
 set -a; source /etc/default/agrobot; set +a
-load_ros; export CYCLONEDDS_URI=file:///home/$USER/cyclonedds.xml
+load_ros; [ -f /etc/default/agrobot ] && { set -a; . /etc/default/agrobot; set +a; }    # RMW / CYCLONEDDS_URI of the robot
 DUR=${1:-300}
 D=$RES/t8_loc_shadow/$(date +%Y%m%d_%H%M%S); mkdir -p "$D"
 timeout 10 ros2 topic list 2>/dev/null | grep -q '^/amcl_pose$' || die "no /amcl_pose: start autonomy with stack default (AMCL) first and let it localize"

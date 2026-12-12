@@ -34,7 +34,7 @@ Foxglove Studio -> Foxglove WebSocket -> `ws://<telemetry-rpi>:8765`, then impor
 | Variable | Meaning |
 |---|---|
 | `AGROBOT_WS` | workspace, e.g. `/home/rpi/ros2_ws` |
-| `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `CYCLONEDDS_URI` | must be identical on every machine (CycloneDDS, `~/cyclonedds.xml`) |
+| `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `CYCLONEDDS_URI` | must be identical on every machine (CycloneDDS, `<workspace>/data/dds/cyclonedds.xml`) |
 | `HARDWARE_ARGS` | extra `hardware.launch.py` arguments, e.g. `use_arm:=false mock_imu:=true`, `camera_calibration:=<yaml>` |
 | `TELEMETRY_ARGS` | extra `telemetry.launch.py` arguments, e.g. `stack:=emra`, `autonomy_args:="record:=true voxel:=true"` |
 | `AGROBOT_PC`, `AGROBOT_PC_SURVEYS` | where `survey_push.sh` sends a finished 3D survey (`user@pc`, default folder `ros2_ws/data/surveys`) |
@@ -87,8 +87,8 @@ agrobot_bringup/
 | `ekf.yaml` | `robot_localization` EKF, 50 Hz, 2D: wheel-odometry velocity (`/agrobot_base_controller/odom`) + BNO085 game yaw and yaw rate (`/imu/data_game`, relative to the start). Owns TF `odom -> base_footprint` and publishes `/odometry/filtered`. |
 | `laser_filter.yaml` | The box filter that removes the camera arm from `/scan_raw`. Keep in sync with the arm geometry in `agrobot_description` (box `min_x -0.19`, `max_x 0.035` in `base_link`). |
 | `pc_link_bridge.yaml` | The only topics that cross the PC link: `/camera/image_raw/compressed` and `/camera/camera_info` to the PC (best effort, depth 1), the detections and the frames they were made on back. |
-| `dds/cyclonedds_robot.xml.in`, `dds/pc_link_domain.xml.in` | Templates of `~/cyclonedds.xml` on the RPis: robot domain on the Ethernet cable (`AllowMulticast spdp`) and, on the hardware RPi only, the PC-link domain 77 over Wi-Fi. |
-| `dds/cyclonedds_pc.xml.in`, `dds/pc_link_env.sh` | The PC side: `~/cyclonedds_pc.xml` (domain 77, peers `localhost` + the hardware RPi) and the script to `source` in every PC terminal that uses the PC link. All three are filled in by `service/setup_dds.sh`. |
+| `dds/cyclonedds_robot.xml.in`, `dds/pc_link_domain.xml.in` | Templates of `<workspace>/data/dds/cyclonedds.xml` on the RPis: robot domain on the Ethernet cable (`AllowMulticast spdp`) and, on the hardware RPi only, the PC-link domain 77 over Wi-Fi. |
+| `dds/cyclonedds_pc.xml.in`, `dds/pc_link_env.sh` | The PC side: `<workspace>/data/dds/cyclonedds_pc.xml` (domain 77, peers `localhost` + the hardware RPi) and the script to `source` in every PC terminal that uses the PC link. All three are filled in by `service/setup_dds.sh`. |
 | `system/*` | Machine set-up files copied to `/etc` by hand (see `SETUP.md`): static Ethernet addresses of the cable between the RPis (`netplan-ethernet-hardware.yaml` 192.168.50.11, `netplan-ethernet-telemetry.yaml` 192.168.50.10) and the time sync (`chrony-hardware.conf` serves time, `chrony-telemetry.conf` follows it). |
 | `ps4.config.yaml` | DualShock4 mapping for `teleop_twist_joy`; L1 is the deadman button. Verify the indices with `ros2 topic echo /joy`. |
 

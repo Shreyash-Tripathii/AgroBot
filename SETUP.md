@@ -29,8 +29,8 @@ The folder name of the clone does not matter either, as long as you run `install
 services point into it; run it again after a re-clone or rename).
 
 **Where things live.** Everything the software creates goes into `~/ros2_ws/data/` (fruit databases, surveys, models, results),
-maps into `~/ros2_ws/src/<clone>/agrobot_navigation/maps/`. Nothing is written into your home folder except the DDS files
-`~/cyclonedds.xml` / `~/cyclonedds_pc.xml` and ROS's own `~/.ros/log`. Outside `ros2_ws`, the set-up itself touches only:
+maps into `~/ros2_ws/src/<clone>/agrobot_navigation/maps/`, the CycloneDDS files into `~/ros2_ws/data/dds/`. Nothing is written into your
+home folder except ROS's own `~/.ros/log` and the caches of the tools you install (PlatformIO, npm, pip). Outside `ros2_ws`, the set-up itself touches only:
 `/etc/default/agrobot`, `/etc/systemd/system/agrobot-*.service`, `/etc/sudoers.d/agrobot-*` (all three written by
 `install_service.sh`), `/etc/netplan/`, `/etc/chrony/conf.d/`, `/boot/firmware/config.txt` (I2C), the two `ultra-*.service` units.
 
@@ -96,7 +96,8 @@ and the PC-link terminals set their own with `pc_link_env.sh`, see 2.6.)
 ### 2.3 Get the code
 
 ```bash
-mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
+mkdir -p ~/ros2_ws/src ~/ros2_ws/data && touch ~/ros2_ws/data/COLCON_IGNORE      # data/ holds generated files and old clones: colcon must not scan it
+cd ~/ros2_ws/src
 git clone <your repository URL> AgroBot
 vcs import < AgroBot/agrobot.repos          # source dependencies (the RPLidar driver); the PC only needs it to satisfy rosdep
 ```
@@ -145,11 +146,11 @@ The PC link (camera to the detector, detections back) uses ROS domain 77 over Wi
 RPi has its Wi-Fi address (4.5 shows how to find it):
 
 ```bash
-~/ros2_ws/src/AgroBot/agrobot_bringup/service/setup_dds.sh --role pc --hardware-ip <hardware RPi wifi address>   # -> ~/cyclonedds_pc.xml
+~/ros2_ws/src/AgroBot/agrobot_bringup/service/setup_dds.sh --role pc --hardware-ip <hardware RPi wifi address>   # -> ~/ros2_ws/data/dds/cyclonedds_pc.xml
 # in every PC terminal that talks to the robot through the link (the detector):
 source ~/ros2_ws/src/AgroBot/agrobot_bringup/config/dds/pc_link_env.sh
 ```
-`~/cyclonedds_pc.xml` contains domain 77 only, with multicast off, so it needs the `localhost` peer too (the script writes it);
+`cyclonedds_pc.xml` contains domain 77 only, with multicast off, so it needs the `localhost` peer too (the script writes it);
 without it two processes on the PC cannot see each other.
 
 **Check (no robot needed):** run the simulation: `ros2 launch agrobot_gazebo sim.launch.py gui:=false`, in a second terminal
@@ -249,7 +250,8 @@ sudo rosdep init ; rosdep update
 ### 3.4 Get the code
 
 ```bash
-mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
+mkdir -p ~/ros2_ws/src ~/ros2_ws/data && touch ~/ros2_ws/data/COLCON_IGNORE
+cd ~/ros2_ws/src
 git clone <your repository URL> Agrobot             # (the services will point into this folder)
 vcs import < Agrobot/agrobot.repos                  # sllidar_ros2: needed on the telemetry RPi; harmless on the other
 ```
@@ -281,7 +283,7 @@ also install RViz and the Gazebo packages. The simulation package builds fine on
 CycloneDDS file (details of what it contains: `agrobot_bringup/README.md`):
 
 ```bash
-~/ros2_ws/src/Agrobot/agrobot_bringup/service/setup_dds.sh --role hardware --pc-ip <PC wifi address>      # hardware RPi -> ~/cyclonedds.xml
+~/ros2_ws/src/Agrobot/agrobot_bringup/service/setup_dds.sh --role hardware --pc-ip <PC wifi address>      # hardware RPi -> ~/ros2_ws/data/dds/cyclonedds.xml
 ~/ros2_ws/src/Agrobot/agrobot_bringup/service/setup_dds.sh --role telemetry                                # telemetry RPi
 ```
 The robot domain runs on the Ethernet cable only, with `AllowMulticast spdp` (only discovery is multicast; with `true` every process
@@ -302,7 +304,7 @@ sudo reboot                                       # group membership and the ser
 | Variable | Value |
 |---|---|
 | `AGROBOT_WS` | the workspace (written for you) |
-| `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `CYCLONEDDS_URI` | `0`, `rmw_cyclonedds_cpp`, `file:///home/<user>/cyclonedds.xml`: **identical on both RPis** (a different RMW makes the topics invisible) |
+| `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `CYCLONEDDS_URI` | `0`, `rmw_cyclonedds_cpp`, `file:///home/<user>/ros2_ws/data/dds/cyclonedds.xml`: the same settings on both RPis (a different RMW makes the topics invisible) |
 | `HARDWARE_ARGS` (hardware RPi) | e.g. `camera_calibration:=/home/rpi/ros2_ws/src/Agrobot/agrobot_vegetable_scanner/config/camera_c270.yaml` |
 | `TELEMETRY_ARGS` (telemetry RPi) | e.g. `stack:=emra` (start the EMRA navigation stack from the Foxglove buttons; `autonomy_args` defaults to `record:=true voxel:=true`) |
 | `AGROBOT_PC` (telemetry RPi) | `user@pc-name.local`, where surveys are pushed (5.5) |
@@ -438,7 +440,7 @@ Order after power-up: wait about 1 minute -> Foxglove connect -> (map exists) **
 **Network and DDS**
 - All machines of the robot use `rmw_cyclonedds_cpp` and the same `ROS_DOMAIN_ID`; a different RMW on one side makes topics invisible.
 - `AllowMulticast` must be `spdp` in the robot domain (`true` overloads the telemetry RPi: ~1.2 cores in DDS threads during a scan).
-- The PC file `~/cyclonedds_pc.xml` needs the `localhost` peer (multicast is off), and the Wi-Fi addresses in it / in the hardware RPi's file must be updated when the network changes.
+- The PC file `~/ros2_ws/data/dds/cyclonedds_pc.xml` needs the `localhost` peer (multicast is off), and the Wi-Fi addresses in it / in the hardware RPi's file must be updated when the network changes.
 - The PC terminals that use the link need `source .../config/dds/pc_link_env.sh`; do not export domain 77 globally on the PC.
 - The simulation can run on the PC at the same time as a real robot on the same Wi-Fi only if its domain differs: `ROS_DOMAIN_ID=88 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST GZ_PARTITION=mytest`.
 
@@ -460,7 +462,7 @@ Order after power-up: wait about 1 minute -> Foxglove connect -> (map exists) **
 - Without `--symlink-install`, edits to Python scripts and config need a rebuild (`colcon build --packages-select <pkg>`). Autonomy launches pick up new parameters the next time a mode is started.
 - After merging or renaming packages, delete the stale `build/<pkg>` and `install/<pkg>` folders; otherwise a plugin can be registered twice.
 - The EMRA C++ code needs a few minutes to compile on a Pi: `MAKEFLAGS=-j2 nice colcon build`.
-- Everything generated lives in `~/ros2_ws/data/`: back it up before reinstalling (`surveys`, `crop_registry`, `models`).
+- Everything generated lives in `~/ros2_ws/data/`: back it up before reinstalling (`surveys`, `crop_registry`, `models`). `data/COLCON_IGNORE` (made by the software and by the commands above) stops colcon, which scans the whole workspace folder, from building an old clone kept under `data/legacy/` as a second copy of every package ("duplicate package" error).
 
 ## 8. Moving an existing install to this layout
 
@@ -474,9 +476,16 @@ mv ~/agrobot_models            ~/ros2_ws/data/models             # PC (restart t
 mv ~/agrobot_scan_map          ~/ros2_ws/data/scan_map           # hardware RPi
 mv ~/vegetable_live_report.json ~/ros2_ws/data/                  # wherever the detector ran
 mv ~/emra_ctrl_results         ~/ros2_ws/data/emra_results       # only if you ran the EMRA trial scripts
+mkdir -p ~/ros2_ws/data/dds
+mv ~/cyclonedds_pc.xml         ~/ros2_ws/data/dds/               # PC
+mv ~/cyclonedds.xml            ~/ros2_ws/data/dds/               # RPis
 ```
-Then re-run `service/setup_dds.sh` if you want the new, generated DDS files (it backs the old ones up), pull the new code, delete the old `build/` and `install/` folders of the removed packages
-(`agrobot_controllers`, `agrobot_emra_*`, `agrobot_moveit_config`, `agrobot_telemetry`) and build.
+On the **RPis** the DDS file is also named in `/etc/default/agrobot`: after the `mv` run
+`sudo sed -i 's|^CYCLONEDDS_URI=.*|CYCLONEDDS_URI=file:///home/<user>/ros2_ws/data/dds/cyclonedds.xml|' /etc/default/agrobot` and restart the service
+(park the arm first). Terminals that use the PC link source `agrobot_bringup/config/dds/pc_link_env.sh`, which reads the new place.
+Then pull the new code, delete the old `build/` and `install/` folders of the removed packages
+(`agrobot_controllers`, `agrobot_emra_*`, `agrobot_moveit_config`, `agrobot_telemetry`) and build. Old clones, backups and paper results you
+keep around belong in `~/ros2_ws/data/legacy/`, `backups/` and `emra_paper/` (never in `~/ros2_ws/src/`: colcon would build a second copy of every package).
 
 ## 9. Reference: every file the set-up creates outside the repository
 
@@ -487,8 +496,8 @@ Then re-run `service/setup_dds.sh` if you want the new, generated DDS files (it 
 | `/etc/systemd/system/agrobot-hardware.service` or `agrobot-telemetry.service` | RPis | `install_service.sh` |
 | `/etc/sudoers.d/agrobot-hardware` or `agrobot-telemetry` | RPis | `install_service.sh` |
 | `/etc/systemd/system/ultra-recv.service` (hardware) / `ultra-send.service` (telemetry) | RPis | you (4.5, 5.3) |
-| `~/cyclonedds.xml` | RPis | `setup_dds.sh` |
-| `~/cyclonedds_pc.xml` | PC | `setup_dds.sh` |
+| `~/ros2_ws/data/dds/cyclonedds.xml` | RPis | `setup_dds.sh` |
+| `~/ros2_ws/data/dds/cyclonedds_pc.xml` | PC | `setup_dds.sh` |
 | `/etc/netplan/60-agrobot-ethernet.yaml` | RPis | you (3.2) |
 | `/etc/chrony/conf.d/agrobot.conf` | RPis | you (3.2) |
 | `/boot/firmware/config.txt` (I2C) and `/etc/modules-load.d/i2c.conf` | hardware RPi | you (4.2) |

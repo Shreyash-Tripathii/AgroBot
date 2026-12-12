@@ -11,7 +11,7 @@ CTRL=${1:-emra}; REP=${2:-2}; GOALS=${3:-0,2,5,7,9}
 use_hil_domain
 RUN=${RUN:-$(new_run_dir t4_hil)}; mkdir -p "$RUN"
 rsh() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$PIU" "$@"; }
-RENV='source /opt/ros/jazzy/setup.bash; source ~/ros2_ws/install/setup.bash; export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_DOMAIN_ID=0 CYCLONEDDS_URI=file:///home/rpi2/cyclonedds.xml'
+RENV='set -a; . /etc/default/agrobot; set +a; source /opt/ros/jazzy/setup.bash; source ~/ros2_ws/install/setup.bash'
 PIPKG=ros2_ws/src/AgroBot/agrobot_navigation/scripts/emra
 ctl() { "$ROOT/src/AgroBot/agrobot_bringup/service/agrobot_ctl.sh" --role telemetry "$PIU" "$1"; }
 
