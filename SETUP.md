@@ -6,10 +6,10 @@ navigation, the arm, the 3D voxel map and the crop scanner, plus the simulation 
 What each package does and every file in it: the `README.md` of the package (index: `README.md` at the repo root).
 
 > **What was and was not verified.** The repository side of this guide (rosdep, build, tests, the generated DDS files,
-> the Gazebo simulation) was run on a PC while writing it. The Raspberry Pi side (netplan / chrony files, I2C, groups)
-> follows the files in this repository and the way the robot was commissioned, but the RPis were switched off while this
-> guide was written, so **the steps marked "(check on your Pi)" were not re-run on a clean Pi**. Every part ends with a
-> check; if a check fails, fix it before going on.
+> the Gazebo simulation) was run on a PC while writing it. On 2026-12-12 the two existing Pis were compared with it (OS,
+> groups, I2C overlay, chrony, serial / video devices, services, git remote) and the points that differed were corrected
+> below. What was **not** done: a from-scratch install on a blank SD card, and reading `/etc/netplan/99-eth0-static.yaml`
+> (root only). Every part ends with a check; if a check fails, fix it before going on.
 
 ## 0. Overview
 
@@ -202,7 +202,8 @@ The telemetry RPi pushes finished surveys to the PC by ssh: see 5.5 (its key mus
 
 ### 3.1 Flash Ubuntu Server 24.04
 
-Use the Raspberry Pi Imager (<https://www.raspberrypi.com/software/>): *Other general-purpose OS -> Ubuntu -> Ubuntu Server 24.04 LTS (64-bit)*.
+Both Pis of this robot are **Raspberry Pi 4 Model B** (the hardware RPi has 8 GB, the telemetry RPi 4 GB) running **Ubuntu 24.04.5 LTS, aarch64**,
+with no swap. Use the Raspberry Pi Imager (<https://www.raspberrypi.com/software/>): *Other general-purpose OS -> Ubuntu -> Ubuntu Server 24.04 LTS (64-bit)*.
 In the pre-configuration dialog set: host name (`agro` for the hardware RPi, `brain` for the telemetry RPi), a user (`rpi` / `rpi2`) with
 a password, **enable ssh**, and the Wi-Fi network. Background: <https://ubuntu.com/tutorials/how-to-install-ubuntu-on-your-raspberry-pi>.
 Boot it, then from the PC: `ssh rpi@agro.local` (or the address from your router).
@@ -234,8 +235,12 @@ sudo cp chrony-hardware.conf  /etc/chrony/conf.d/agrobot.conf       # hardware R
 sudo systemctl restart chrony && chronyc tracking                  # "System time" offset in milliseconds
 ```
 Netplan guide: <https://netplan.readthedocs.io/>, chrony: <https://chrony-project.org/documentation.html>.
-**(check on your Pi)**: the interface name, and that nothing else (cloud-init) rewrites `/etc/netplan` after a reboot (if it does, add
-`network: {config: disabled}` to `/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`).
+On the existing robot the cable is configured by `/etc/netplan/99-eth0-static.yaml` (same idea as the templates; the Wi-Fi and the other
+profiles are NetworkManager profiles, `90-NM-*.yaml`, next to the cloud-init `50-cloud-init.yaml`); `nmcli` shows `eth0` active. Either name works as long as
+only one file sets the address. If cloud-init rewrites `/etc/netplan` after a reboot, add `network: {config: disabled}` to
+`/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`. On the existing robot the telemetry RPi's chrony is configured in `/etc/chrony/chrony.conf` itself
+(`server 192.168.50.11 iburst minpoll 2 maxpoll 4`, `makestep 1 -1`) and the hardware RPi uses the default Ubuntu pool plus whatever time the Wi-Fi internet gives it; the
+`conf.d` templates here also let the hardware RPi serve time **without** internet (`local stratum 8`)
 
 ### 3.3 ROS 2 Jazzy (base) and tools
 
@@ -320,16 +325,23 @@ The ESP32 appears as `/dev/ttyUSB*` or `/dev/ttyACM*`; `hardware.launch.py` find
 bridge, CP210x / CH34x / FTDI / Espressif) and links it to `/tmp/esp32`; force a port with `esp32_port:=/dev/ttyUSB1` in `HARDWARE_ARGS`.
 You must be in the `dialout` group (done by `install_service.sh`; log in again). No udev rule is needed.
 
-### 4.2 I2C for the BNO085 (check on your Pi)
+### 4.2 I2C for the BNO085
 
+On this robot the IMU hangs on a **software I2C bus** made with the `i2c-gpio` overlay: SDA = GPIO 23, SCL = GPIO 24, which appears as `/dev/i2c-3`.
+`/boot/firmware/config.txt` of the hardware RPi contains:
+
+```
+dtparam=i2c_arm=on
+dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=23,i2c_gpio_scl=24,i2c_gpio_delay_us=1
+```
 ```bash
 sudo apt install -y i2c-tools
-# enable the bus the IMU is wired to in /boot/firmware/config.txt, e.g. dtparam=i2c_arm=on (bus 1) or dtoverlay=i2c3 (bus 3), then reboot
-echo i2c-dev | sudo tee /etc/modules-load.d/i2c.conf
-ls /dev/i2c-*                                  # the buses that exist
-sudo i2cdetect -y <bus>                        # the BNO085 answers at 0x4A (0x4B if the address pin is high)
+echo i2c-dev | sudo tee /etc/modules-load.d/i2c.conf      # (the existing Pi loads i2c-dev from /etc/modules)
+sudo reboot
+ls /dev/i2c-*                                  # i2c-3 must exist (i2c-20 / i2c-21 are the HDMI ports)
+sudo i2cdetect -y 3                            # the BNO085 answers at 0x4A (0x4B if the address pin is high)
 ```
-The default bus is **3** and the reset line BCM 4 (`i2c_bus`, `reset_gpio` of the IMU block in `agrobot_description/urdf/agrobot.ros2_control.xacro`; the launch
+(The telemetry RPi has only `dtparam=i2c_arm=on`, `/dev/i2c-1`, and uses no I2C device.) The default bus is **3** and the reset line BCM 4 (`i2c_bus`, `reset_gpio` of the IMU block in `agrobot_description/urdf/agrobot.ros2_control.xacro`; the launch
 argument `i2c_bus:=<n>` selects the bus). Put the right bus into `HARDWARE_ARGS` if yours differs (e.g. `i2c_bus:=1`). If the reset pin is not wired
 to BCM 4, nothing breaks: the driver logs a warning and falls back to a soft reset. Without a working IMU the heading-hold controller **stops the robot**
 (`pass_through_without_imu: false`); for bench tests use `HARDWARE_ARGS="mock_imu:=true"`.
