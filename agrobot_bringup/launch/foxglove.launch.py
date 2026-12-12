@@ -39,6 +39,10 @@ def generate_launch_description():
             'use_sim_time': sim,
             'send_buffer_limit': 200000000,   # large latched maps / images
             'max_qos_depth': 500,             # keep the lidar log history (/lidar_manager/log)
+            # No 'parameters' / 'parametersSubscribe': the bridge then never polls every node's parameters. Polling made the EKF
+            # ('imu1') and move_group (joint_limits.*.has_jerk_limits) log "Failed to get parameters" every few seconds
+            # (the Foxglove Parameters panel is off; use `ros2 param get/set` instead).
+            'capabilities': ['clientPublish', 'services', 'connectionGraph', 'assets'],
         }],
     )
 

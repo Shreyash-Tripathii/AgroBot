@@ -84,4 +84,28 @@
     <disable_collisions link1="front_right_wheel_link" link2="rear_right_wheel_link" reason="Adjacent"/>
     <disable_collisions link1="rear_left_wheel_link" link2="rear_right_wheel_link" reason="Adjacent"/>
     <disable_collisions link1="chassis_link" link2="front_bumper_link" reason="Adjacent"/>
+    <!-- sensor links (collision boxes only silence the MoveIt "no collision geometry" warning) -->
+    <disable_collisions link1="imu_link" link2="arm_base_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="arm_turret_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="arm_upper_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="arm_wrist_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="camera_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="chassis_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="front_bumper_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="front_left_wheel_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="front_right_wheel_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="rear_left_wheel_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="rear_right_wheel_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="arm_base_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="arm_turret_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="arm_upper_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="arm_wrist_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="camera_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="chassis_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="front_bumper_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="front_left_wheel_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="front_right_wheel_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="rear_left_wheel_link" reason="Never"/>
+    <disable_collisions link1="lidar_link" link2="rear_right_wheel_link" reason="Never"/>
+    <disable_collisions link1="imu_link" link2="lidar_link" reason="Never"/>
 </robot>

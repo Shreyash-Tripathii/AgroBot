@@ -49,6 +49,7 @@ def generate_launch_description():
                 "publish_state_updates": True,
                 "publish_transforms_updates": True,
                 "monitor_dynamics": False,
+                "octomap_resolution": 0.1,   # no depth sensor: only silences the "Resolution not specified" warning
                 "use_sim_time": use_sim_time,
             },
         ],

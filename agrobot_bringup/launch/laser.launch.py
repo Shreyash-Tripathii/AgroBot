@@ -93,6 +93,8 @@ def launch_setup(context, *args, **kwargs):
             parameters=[os.path.join(
                 get_package_share_directory("agrobot_bringup"), "config", "laser_filter.yaml")],
             remappings=[("scan", "scan_raw"), ("scan_filtered", "scan")],
+            # laser_filters builds two nodes with this name; the second one logs "Publisher already registered" on /rosout
+            ros_arguments=["--disable-rosout-logs"],
         ))
     return [
         LogInfo(msg=f"[rplidar_autodetect] RPLidar found on {lidar_port}"),

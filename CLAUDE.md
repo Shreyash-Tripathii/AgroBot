@@ -214,6 +214,10 @@ flake8 / pep257 lint failures are known).
 - The robot domain's DDS file must have `AllowMulticast spdp` (with `true` the telemetry RPi was overloaded). The PC's
   `cyclonedds_pc.xml` needs the `localhost` peer. A pip NumPy 2 in `~/.local` breaks `cv_bridge` tools: run them with `PYTHONNOUSERSITE=1`.
   Jazzy's `image_transport republish` needs `-p in_transport:=compressed -p out_transport:=raw` (+ best-effort QoS override).
+- `foxglove.launch.py` turns the bridge's `parameters` capability off: with it on the bridge polls every node and the EKF (`imu1`) and
+  move_group (`has_jerk_limits`) log "Failed to get parameters" every few seconds (use `ros2 param get/set`). Left on purpose:
+  move_group's "No 3D sensor plugin(s) defined for octomap updates" (needs `moveit_ros_perception` + a depth sensor) and an exit-code -11
+  of move_group at shutdown. Foxglove's 3D panel flags `/scan` NaN / Inf beams (arm mask / no return): cosmetic, the data is left as is.
 - No IMU data = the heading hold stops the robot (`mock_imu:=true` for bench tests). Do not `cat /dev/ttyULTRA` while the service runs.
 - Keep topic/stream names used by the Foxglove layouts unchanged.
 - Don't lower control/loop rates or parameters just to save CPU unless asked.
