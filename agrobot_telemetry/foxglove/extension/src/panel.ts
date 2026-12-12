@@ -1,7 +1,7 @@
 import { Immutable, PanelExtensionContext, RenderState } from "@foxglove/extension";
 import * as THREE from "three";
 
-import { ArmScene, JointMap } from "./scene";
+import { ArmScene, Cloud, JointMap } from "./scene";
 
 const GROUP = "arm";
 const BASE_LINK = "arm_base_link";
@@ -54,7 +54,7 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
         <button class="go planexec">Plan &amp; Execute</button><button class="stop">Stop</button>
         <button class="replay" title="Replay the planned trajectory on the ghost">Replay</button>
       </div>
-      <div class="row"><div class="status" style="flex:1;min-width:0"></div><label class="chk"><input type="checkbox" class="chassis"> chassis</label></div>
+      <div class="row"><div class="status" style="flex:1;min-width:0"></div><label class="chk"><input type="checkbox" class="chassis"> chassis</label><label class="chk"><input type="checkbox" class="voxels" checked> 3D map</label></div>
     </div>
   </div>`;
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector(sel) as T;
@@ -333,6 +333,28 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
     arm.setChassisVisible((e.target as HTMLInputElement).checked),
   );
 
+  $<HTMLInputElement>("input.voxels").addEventListener("change", (e) =>
+    arm.setVoxelsVisible((e.target as HTMLInputElement).checked),
+  );
+
+  // ------------------------------------------------------------------ 3D voxel map, placed with TF
+  const tf = new Map<string, { parent: string; m: THREE.Matrix4 }>();
+  let cloudFrame = "map";
+  const placeVoxels = () => {
+    const m = new THREE.Matrix4(); // robot -> cloud frame: walk up the tree from the robot's root link
+    let frame = arm.rootFrame;
+    for (let hops = 0; frame !== cloudFrame; hops++) {
+      const t = tf.get(frame);
+      if (!t || hops > 20) {
+        arm.setVoxelPose(undefined);
+        return;
+      }
+      m.premultiply(t.m);
+      frame = t.parent;
+    }
+    arm.setVoxelPose(m.invert());
+  };
+
   // ------------------------------------------------------------------ data
   const parsePresets = (srdf: string) => {
     const doc = new DOMParser().parseFromString(srdf, "text/xml");
@@ -354,8 +376,12 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
     { topic: "/robot_description_semantic" },
     { topic: "/joint_states" },
     { topic: "/arm_commander/status" },
+    { topic: "/voxel_map/cloud" },
+    { topic: "/tf" },
+    { topic: "/tf_static" },
   ]);
   context.onRender = (state: Immutable<RenderState>, done) => {
+    let moved = false;
     for (const ev of state.currentFrame ?? []) {
       const m: any = ev.message;
       switch (ev.topic) {
@@ -389,6 +415,27 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
           }
           break;
         }
+        case "/voxel_map/cloud":
+          cloudFrame = m.header.frame_id as string;
+          arm.setVoxelCloud(m as Cloud);
+          moved = true;
+          break;
+        case "/tf":
+        case "/tf_static":
+          for (const t of m.transforms as any[]) {
+            const p = t.transform.translation;
+            const q = t.transform.rotation;
+            tf.set(t.child_frame_id, {
+              parent: t.header.frame_id,
+              m: new THREE.Matrix4().compose(
+                new THREE.Vector3(p.x, p.y, p.z),
+                new THREE.Quaternion(q.x, q.y, q.z, q.w),
+                new THREE.Vector3(1, 1, 1),
+              ),
+            });
+          }
+          moved = true;
+          break;
         case "/arm_commander/status":
           rosStatus = m.data as string;
           if (/^(succeeded|failed|executing|idle)/.test(rosStatus)) {
@@ -397,6 +444,9 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
           showStatus();
           break;
       }
+    }
+    if (moved) {
+      placeVoxels();
     }
     done();
   };

@@ -7,7 +7,9 @@
 // zero vector - the warm start - is always inside the bounds and the mud-ring move D*sin(2 pi l) - K A
 // contracts towards it. Bounds come from the velocity / acceleration limits, so every candidate is
 // dynamically feasible; collisions are a hard constraint handled by Deb's rules.
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include "agrobot_emra_controller/emra.hpp"
@@ -67,6 +69,21 @@ struct CoreStats
   double dyn_violation{0.0};         // part of the optimiser's violation caused by predicted moving obstacles
   int moving{0};                    // moving obstacles considered this cycle
 };
+
+/// The real motors stall and slip below a certain speed. A command to drive forward slower than `min_speed` is raised
+/// to it, the turn rate with it so the arc stays the same (less if that would exceed `max_w`). Left alone: standing,
+/// turning on the spot, reversing, and a speed cap in force below `min_speed`. A speed cap under 1 cm/s is the crop
+/// scanner pausing the base: that becomes a full stop, because the core never plans below 0.04 m/s. min_speed 0 = off.
+inline void applyMinDriveSpeed(double & v, double & w, double min_speed, double speed_cap, double max_w)
+{
+  if (min_speed <= 0.0) {return;}
+  if (speed_cap < 0.01) {v = 0.0; w = 0.0; return;}
+  if (v < 0.01 || v >= min_speed || speed_cap < min_speed) {return;}
+  double k = min_speed / v;
+  if (std::abs(w) * k > max_w) {k = std::max(1.0, max_w / std::abs(w));}
+  v *= k;
+  w *= k;
+}
 
 struct CoreOutput
 {

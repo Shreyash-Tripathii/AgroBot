@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PC link, CycloneDDS side. Two copies of this idea:
+
+  HARDWARE RPi (~/cyclonedds.xml, CYCLONEDDS_URI in /etc/default/agrobot): keep its existing robot-domain block as it
+  is (Ethernet only, Domain id = ROS_DOMAIN_ID) and ADD the Domain id="77" block below. Only the domain_bridge process
+  (pc_link.launch.py) ever joins domain 77, so the robot's own traffic stays on Ethernet.
+
+  PC (e.g. ~/cyclonedds_pc.xml, export CYCLONEDDS_URI=file://$HOME/cyclonedds_pc.xml and ROS_DOMAIN_ID=77 in the
+  terminal that runs the detector): ONLY the Domain id="77" block, with the PC's Wi-Fi interface.
+
+  Replace the interface names and the two Wi-Fi addresses (they change with the network, see CLAUDE.md).
+-->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <!-- robot domain on the hardware RPi: your existing block, shown here only as an example -->
+  <Domain id="0">
+    <General>
+      <Interfaces><NetworkInterface name="eth0"/></Interfaces>
+      <AllowMulticast>false</AllowMulticast>
+    </General>
+    <Discovery>
+      <Peers><Peer address="192.168.50.10"/><Peer address="192.168.50.11"/></Peers>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>60</MaxAutoParticipantIndex>
+    </Discovery>
+  </Domain>
+
+  <!-- PC link domain: hardware RPi <-> PC over Wi-Fi (on the PC: use wlan interface name of the PC) -->
+  <Domain id="77">
+    <General>
+      <Interfaces><NetworkInterface name="wlan0"/></Interfaces>
+      <AllowMulticast>false</AllowMulticast>
+      <!-- camera frames (~40 KB JPEG) must not be split into tiny fragments on Wi-Fi -->
+      <MaxMessageSize>65500B</MaxMessageSize>
+    </General>
+    <Discovery>
+      <Peers>
+        <Peer address="PC_WIFI_IP"/>              <!-- e.g. 10.208.42.50 -->
+        <Peer address="HARDWARE_RPI_WIFI_IP"/>    <!-- e.g. 10.208.42.244 -->
+        <Peer address="localhost"/>               <!-- this machine: other ROS processes on the PC see each other -->
+      </Peers>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>20</MaxAutoParticipantIndex>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

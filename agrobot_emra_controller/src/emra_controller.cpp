@@ -75,6 +75,7 @@ void EmraController::configure(
   p.escape_slack = dbl("escape_slack_m", 0.03);
   p.escape_pen_weight = dbl("escape_pen_weight", 10.0);
   stall_time_s_ = dbl("stall_time_s", 4.0);
+  min_drive_speed_ = dbl("min_drive_speed", 0.0);
   p.w_path = dbl("w_path", 8.0);
   p.w_path_heading = dbl("w_path_heading", 1.5);
   p.path_huber_m = dbl("path_huber_m", 0.03);
@@ -121,6 +122,7 @@ void EmraController::configure(
     moving_pub_ = node->create_publisher<nav_msgs::msg::Path>("emra_moving_obstacles", 1);
   }
   max_v_ = p.max_v;
+  max_w_ = p.max_w;
   core_ = std::make_unique<ControllerCore>(p);
 
   traj_pub_ = node->create_publisher<nav_msgs::msg::Path>("emra_trajectory", 1);
@@ -200,8 +202,8 @@ void EmraController::setPlan(const nav_msgs::msg::Path & path)
 void EmraController::setSpeedLimit(const double & speed_limit, const bool & percentage)
 {
   if (!core_) {return;}
-  if (speed_limit <= 0.0) {core_->setSpeedLimit(-1.0);}
-  else {core_->setSpeedLimit(percentage ? max_v_ * speed_limit / 100.0 : speed_limit);}
+  speed_limit_ = speed_limit <= 0.0 ? -1.0 : (percentage ? max_v_ * speed_limit / 100.0 : speed_limit);
+  core_->setSpeedLimit(speed_limit_);
 }
 
 geometry_msgs::msg::TwistStamped EmraController::computeVelocityCommands(
@@ -329,6 +331,9 @@ geometry_msgs::msg::TwistStamped EmraController::computeVelocityCommands(
   fail_count_ = 0;
   cmd.twist.linear.x = out.v;
   cmd.twist.angular.z = out.w;
+  applyMinDriveSpeed(
+    cmd.twist.linear.x, cmd.twist.angular.z, min_drive_speed_,
+    speed_limit_ > 0.0 ? std::min(max_v_, speed_limit_) : max_v_, max_w_);
   // Not moving although the goal is still far away (e.g. every escape is blocked): fail so the BT recovery runs
   // instead of waiting for the 10 s progress checker.
   const double now_s = steadySeconds();

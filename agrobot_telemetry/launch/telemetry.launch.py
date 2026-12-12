@@ -86,6 +86,6 @@ def generate_launch_description():
                 [FindPackageShare("agrobot_telemetry"), "rviz", "agrobot_telemetry.rviz"]),
             description="Override to use your own layout"),
         DeclareLaunchArgument("voxel_view", default_value="false",
-                              description="true: show the 3D voxel map displays (agrobot_voxel_mapping)"),
+                              description="true: show the 3D voxel map displays (agrobot_vegetable_scanner)"),
         OpaqueFunction(function=launch_rviz, kwargs={"moveit_config": moveit_config}),
     ])

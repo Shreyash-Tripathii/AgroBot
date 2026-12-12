@@ -42,8 +42,8 @@
       },
       "cameraState": {
         "perspective": true,
-        "distance": 16,
-        "phi": 28,
+        "distance": 10,
+        "phi": 40,
         "thetaOffset": 0,
         "targetOffset": [
           0,
@@ -68,7 +68,7 @@
       "followMode": "follow-position",
       "followTf": "base_footprint",
       "scene": {
-        "backgroundColor": "#12161c",
+        "backgroundColor": "#303030",
         "enableStats": false,
         "labelScaleFactor": 1,
         "transforms": {
@@ -90,19 +90,19 @@
         "/map": {
           "visible": true,
           "colorMode": "map",
-          "alpha": 0.85,
+          "alpha": 0.45,
           "frameLocked": true
         },
         "/local_costmap/costmap": {
           "visible": true,
           "colorMode": "costmap",
-          "alpha": 0.45,
+          "alpha": 0.25,
           "frameLocked": true
         },
         "/global_costmap/costmap": {
           "visible": true,
           "colorMode": "costmap",
-          "alpha": 0.35
+          "alpha": 0.2
         },
         "/plan": {
           "visible": true,
@@ -128,6 +128,17 @@
         },
         "/odometry/filtered": {
           "visible": true
+        },
+        "/voxel_map/cloud": {
+          "visible": true,
+          "pointShape": "cube",
+          "cubeSize": 0.022,
+          "cubeOutline": false,
+          "colorMode": "rgb",
+          "colorField": "rgb",
+          "explicitAlpha": 1,
+          "decayTime": 0,
+          "frameLocked": true
         }
       },
       "publish": {

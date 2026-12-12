@@ -83,7 +83,8 @@ controller_server:
       num_knots: 6
       rollout_dt: 0.1
       # --- limits (names shared with DWB) ---
-      max_vel_x: 0.26
+      max_vel_x: 0.2               # the real robot drives best between min_drive_speed and this
+      min_drive_speed: 0.1         # slower forward commands are raised to this (motors stall / slip below it)
       min_vel_x: 0.0
       max_vel_theta: 1.0
       acc_lim_x: 2.5
@@ -327,8 +328,8 @@ velocity_smoother:
     enable_stamped_cmd_vel: false  # heading controller takes Twist
     scale_velocities: false
     feedback: "OPEN_LOOP"
-    max_velocity: [0.26, 0.0, 1.0]
-    min_velocity: [-0.26, 0.0, -1.0]
+    max_velocity: [0.2, 0.0, 1.0]
+    min_velocity: [-0.2, 0.0, -1.0]
     max_accel: [2.5, 0.0, 3.2]
     max_decel: [-2.5, 0.0, -3.2]
     odom_topic: "/odometry/filtered"

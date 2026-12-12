@@ -9,6 +9,16 @@ export type JointMap = Record<string, number>;
 
 const ORANGE = 0xff8c1a;
 const RED = 0xe53935;
+const VOXEL_SIZE = 0.022; // m: the map's 2 cm voxels, slightly overlapping so surfaces look solid
+
+/** The fields of a sensor_msgs/PointCloud2 used here. */
+export type Cloud = {
+  width: number;
+  height: number;
+  point_step: number;
+  data: Uint8Array;
+  fields: { name: string; offset: number }[];
+};
 
 function armLinkNames(robot: URDFRobot, armBase: string): Set<string> {
   const names = new Set<string>();
@@ -53,6 +63,9 @@ export class ArmScene {
   onBallReleased?: () => void;
 
   private frame = 0;
+  private voxels?: THREE.InstancedMesh;
+  private voxelPose?: THREE.Matrix4;
+  private voxelsWanted = true;
   private resizeObserver: ResizeObserver;
   private chassisVisible = false;
   private chassisMeshes: { mesh: THREE.Mesh; opacity: number }[] = [];
@@ -66,7 +79,7 @@ export class ArmScene {
 
     this.camera.up.set(0, 0, 1);
     this.camera.position.set(-0.42, -0.5, 0.4);
-    this.scene.background = new THREE.Color(0x14181c);
+    this.scene.background = new THREE.Color(0x303030); // RViz grey: dim camera colours vanish on a darker one
 
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.7));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -204,6 +217,68 @@ export class ArmScene {
     this.chassisMeshes.forEach((m) => (m.mesh.visible = v));
   }
 
+  /** The 3D voxel map: one cube per point (x y z float32, rgb packed 0x00RRGGBB) in its camera colour. */
+  setVoxelCloud(cloud: Cloud): void {
+    const at: Record<string, number | undefined> = Object.fromEntries(cloud.fields.map((f) => [f.name, f.offset]));
+    const { x, y, z, rgb } = at;
+    if (x === undefined || y === undefined || z === undefined || rgb === undefined) {
+      return;
+    }
+    const n = cloud.width * cloud.height;
+    const view = new DataView(cloud.data.buffer, cloud.data.byteOffset, cloud.data.byteLength);
+    const mesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE),
+      new THREE.MeshLambertMaterial(),
+      n,
+    );
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const o = i * cloud.point_step;
+      m.makeTranslation(view.getFloat32(o + x, true), view.getFloat32(o + y, true), view.getFloat32(o + z, true));
+      mesh.setMatrixAt(i, m);
+      const v = view.getUint32(o + rgb, true);
+      mesh.setColorAt(i, c.setRGB(((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, THREE.SRGBColorSpace));
+    }
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false; // its bounds would be those of one cube at the origin
+    this.removeVoxels();
+    this.voxels = mesh;
+    this.scene.add(mesh);
+    this.placeVoxels();
+  }
+
+  /** Where the cloud's frame is, seen from the robot (the scene's origin). undefined = unknown: hide the cloud. */
+  setVoxelPose(pose: THREE.Matrix4 | undefined): void {
+    this.voxelPose = pose;
+    this.placeVoxels();
+  }
+
+  setVoxelsVisible(v: boolean): void {
+    this.voxelsWanted = v;
+    this.placeVoxels();
+  }
+
+  private placeVoxels(): void {
+    if (this.voxels) {
+      this.voxels.visible = this.voxelsWanted && this.voxelPose !== undefined;
+      if (this.voxelPose) {
+        this.voxels.matrix.copy(this.voxelPose);
+        this.voxels.matrixWorldNeedsUpdate = true;
+      }
+    }
+  }
+
+  private removeVoxels(): void {
+    if (this.voxels) {
+      this.scene.remove(this.voxels);
+      this.voxels.geometry.dispose();
+      (this.voxels.material as THREE.Material).dispose();
+      this.voxels.dispose();
+      this.voxels = undefined;
+    }
+  }
+
   setCurrent(joints: JointMap): void {
     if (this.current) {
       for (const [n, v] of Object.entries(joints)) {
@@ -252,6 +327,7 @@ export class ArmScene {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.removeVoxels();
     this.resizeObserver.disconnect();
     this.transform.dispose();
     this.orbit.dispose();

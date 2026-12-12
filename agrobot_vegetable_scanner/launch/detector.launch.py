@@ -1,6 +1,11 @@
-"""Vegetable detector only (real robot): USB camera -> ONNX model -> topics, pinned to cpus at lower priority.
+"""Vegetable detector only.
 
-  ros2 launch agrobot_vegetable_scanner detector.launch.py [model:=...] [cpus:=2,3] [nice:=10]
+  On the PC (normal): the robot's camera stream over the PC link -> ONNX model -> detections back to the robot
+    ROS_DOMAIN_ID=77 ros2 launch agrobot_vegetable_scanner detector.launch.py image_topic:=/camera/image_raw/compressed model:=<onnx>
+  Better on a PC with a GPU: a full YOLOE model, model:=~/vegetable-maturity-detector/yoloe-11s-seg.pt
+  On the hardware RPi (old way): USB camera -> ONNX model, pinned to cpus at lower priority
+    ros2 launch agrobot_vegetable_scanner detector.launch.py [model:=...] [cpus:=2,3] [nice:=10]
+  Simulation stand-in for the PC: sim:=true image_topic:=/camera/image_raw/compressed (OpenCV colour detector)
 
 Same as scanner.launch.py with servo / scanner / registry off. Topics: see scripts/detector_node.py.
 """
@@ -16,8 +21,9 @@ PKG = get_package_share_directory("agrobot_vegetable_scanner")
 
 
 def generate_launch_description():
-    args = ["model", "cpus", "nice"]
-    defaults = {"model": os.path.join(PKG, "weights", "capsicum_416.onnx"), "cpus": "2,3", "nice": "10"}
+    args = ["model", "cpus", "nice", "image_topic", "sim"]
+    defaults = {"model": os.path.join(PKG, "weights", "capsicum_416.onnx"), "cpus": "2,3", "nice": "10",
+                "image_topic": "", "sim": "false"}
     return LaunchDescription(
         [DeclareLaunchArgument(a, default_value=defaults[a]) for a in args] + [
             IncludeLaunchDescription(

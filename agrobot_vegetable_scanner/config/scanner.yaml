@@ -9,13 +9,17 @@ canopy_scanner:
     pause_speed: 0.001
     pause_budget_s: 50.0          # paused at most this long within any pause_window_s, so Nav2's progress checker
     pause_window_s: 60.0          # (0.2 m per 60 s, nav2_params*.yaml) never aborts the goal
-    coverage_speed_limit: true    # while sweeping, cap the base so footprints overlap at the detector's real rate
+    # false: the cap came out at ~0.07 m/s, which the real motors cannot hold (the robot barely moved). Set true to
+    # cap the base while sweeping so camera footprints overlap at the detector's real rate (simulation, stronger motors).
+    coverage_speed_limit: false
     frames_per_sweep: 8.0         # detector frames per sweep period (1 Hz detector -> 0.125 Hz sweep, ~0.05 m/s)
     # sweep (hobby servos: slow)
     side_yaw: 1.15                # rad |yaw| while sweeping; leaves room to follow a target backwards
     scan_shoulder: 0.2
-    sweep_center: 0.35            # rad wrist pitch (+ = down) at the canopy centre
-    sweep_amplitude: 0.30
+    # camera pitch = scan_shoulder + wrist - 0.07 (camera mount): this sweeps about 9 deg up to 14 deg down. The
+    # camera is only ~31 cm high; looking further down films bare floor, which the 3D map cannot use.
+    sweep_center: -0.08           # rad wrist pitch (+ = down) at the canopy centre
+    sweep_amplitude: 0.20
     f_min: 0.05
     f_max: 0.20
     overlap: 0.3
@@ -30,7 +34,7 @@ canopy_scanner:
     d_alpha: 0.3
     # verification
     min_trigger_conf: 0.15
-    high_conf_thresh: 0.80
+    high_conf_thresh: 0.45        # "verified": the large YOLOE scores real hits ~0.45-0.6, 0.80 was never reached
     border_margin_px: 12.0
     center_tol_px: 30.0
     confirm_frames: 2             # centred, confident fresh detections in a row

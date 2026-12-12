@@ -43,6 +43,9 @@ private:
   nav_msgs::msg::Path global_plan_;
   size_t plan_idx_{0};
   double max_v_{0.26};
+  double max_w_{1.0};
+  double min_drive_speed_{0.0};
+  double speed_limit_{-1.0};       // from setSpeedLimit(); <= 0 = none
   double violation_stop_{0.02};
   int fail_limit_{20};
   int fail_count_{0};

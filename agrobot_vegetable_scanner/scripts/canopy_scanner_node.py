@@ -3,13 +3,13 @@
 
 Logic: agrobot_vegetable_scanner/scanner_logic.py (see its docstring). This node wires it to ROS:
   in   /joint_states, /odometry/filtered (base speed and distance travelled), /vegetable_maturity/detections_2d,
-       /camera/camera_info, TF, row_planes (YAML, the same file as the registry),
+       /camera/camera_info, TF, voxel_map (dir or voxels.npz; legacy: row_planes YAML, as the registry),
        /vegetable_maturity/frame/compressed (debug overlay only)
   out  <servo>/delta_joint_cmds (control_msgs/JointJog), /scanner/state (String),
        /scanner/pixel_error (Vector3Stamped: x = u - cx, y = v - cy, z = norm of the PROJECTED target),
        /scanner/verified and /scanner/unresolved (PointStamped, map frame: a vegetable is done),
        /speed_limit (nav2_msgs/SpeedLimit: the base is paused while centring / peeking), /scanner/debug_image/compressed
-Every detection becomes a map point (camera ray x row plane, TF at the image time); the target is that point,
+Every detection becomes a map point (camera rays x the 3D voxel map, or legacy row planes; TF at the image time); the target is that point,
 projected into the image every tick with the current camera pose, so the PID runs smoothly between slow detections.
 Parameters: scan_side (left | right, at run time), enabled, pause_base, pause_speed, pause_budget_s / pause_window_s,
 row_planes, d_max, and the Params fields.
@@ -25,6 +25,7 @@ import numpy as np
 import rclpy
 import yaml
 from control_msgs.msg import JointJog
+from controller_manager_msgs.srv import ListControllers
 from geometry_msgs.msg import PointStamped, Vector3Stamped
 from moveit_msgs.srv import ServoCommandType
 from nav2_msgs.msg import SpeedLimit
@@ -40,7 +41,7 @@ from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 
-from agrobot_vegetable_scanner.geometry import RowPlane, intersect_rows, pixel_ray, quat_to_matrix
+from agrobot_vegetable_scanner.geometry import make_locator, pixel_ray, quat_to_matrix
 from agrobot_vegetable_scanner.scanner_logic import ADVANCE, IBVS, PEEK, CanopyScanner, Det, Params
 
 STATE_COLORS = {"SWEEP": (200, 200, 200), IBVS: (0, 200, 255), PEEK: (255, 120, 0), ADVANCE: (255, 0, 255)}
@@ -65,11 +66,13 @@ class ScannerNode(Node):
         self.odom_frame = p("odom_frame", "odom").value
         self.camera_frame = p("camera_frame", "camera_optical_frame").value
         self.d_max = float(p("d_max", 2.0, dyn).value)
-        planes_file = p("row_planes", "").value
-        cfg = yaml.safe_load(open(planes_file)) if planes_file else {}
-        self.planes = [RowPlane.from_dict(k, v) for k, v in (cfg or {}).get("planes", {}).items()]
-        if not self.planes:
-            self.get_logger().error("no row planes: detections cannot be located, nothing will be centred")
+        self.locator = make_locator(p("voxel_map", "").value, p("row_planes", "").value, self.d_max,
+                                    float(p("fruit_radius", 0.035).value), float(p("ground_z", 0.03).value),
+                                    self.get_logger().info, float(p("fruit_size", 0.07).value),
+                                    bool(p("size_fallback", True).value))
+        if not self.locator.ready:
+            self.get_logger().warning("no voxel map and no row planes: detections cannot be located, the arm only "
+                                      "sweeps (fine while mapping)")
         self.side = p("scan_side", "left").value
         self.enabled = p("enabled", True).value
         # stop the base while centring / peeking: Nav2 speed limit (0 means "no limit" there, so a tiny value)
@@ -133,6 +136,12 @@ class ScannerNode(Node):
         self.cli_type = self.create_client(ServoCommandType, f"{servo_ns}/switch_command_type")
         self.cli_pause = self.create_client(SetBool, f"{servo_ns}/pause_servo")
         self.servo_ready = False
+        # never command the arm before its controller runs: moveit_servo's commands would otherwise go nowhere and the
+        # arm (and servo's state) start from a sagging pose; a joint can end up at its limit and servo halts for good
+        self.arm_controller = p("arm_controller", "arm_controller").value
+        self.cli_ctrl = self.create_client(ListControllers, f"{p('controller_manager', '/controller_manager').value}/list_controllers")
+        self.arm_ready = False
+        self.ctrl_future = None
         self.t_last = None
         self.create_timer(1.0 / self.rate, self._tick)
         self.create_timer(0.2, self._publish_debug)
@@ -159,8 +168,24 @@ class ScannerNode(Node):
                 setattr(self.scanner.p, prm.name, tuple(prm.value) if isinstance(cur, tuple) else type(cur)(prm.value))
         return SetParametersResult(successful=True)
 
+    def _arm_controller_active(self) -> bool:
+        """Poll (1 Hz, from _setup_servo) until the arm controller is active."""
+        if self.arm_ready:
+            return True
+        if self.ctrl_future is not None and self.ctrl_future.done():
+            res, self.ctrl_future = self.ctrl_future.result(), None
+            if res is not None and any(c.name == self.arm_controller and c.state == "active" for c in res.controller):
+                self.arm_ready = True
+                self.get_logger().info(f"{self.arm_controller} is active: the arm may move")
+                return True
+        if self.ctrl_future is None and self.cli_ctrl.service_is_ready():
+            self.ctrl_future = self.cli_ctrl.call_async(ListControllers.Request())
+        self.get_logger().info(f"waiting for {self.arm_controller} to be active before moving the arm",
+                               throttle_duration_sec=10.0)
+        return False
+
     def _setup_servo(self) -> None:
-        if self.servo_ready or not self.cli_type.service_is_ready():
+        if self.servo_ready or not self._arm_controller_active() or not self.cli_type.service_is_ready():
             return
         self.cli_type.call_async(ServoCommandType.Request(command_type=ServoCommandType.Request.JOINT_JOG))
         if self.cli_pause.service_is_ready():
@@ -246,7 +271,7 @@ class ScannerNode(Node):
             score = d.results[0].hypothesis.score if d.results else 0.0
             label = d.results[0].hypothesis.class_id if d.results else ""
             u, v = d.bbox.center.position.x, d.bbox.center.position.y
-            hit = intersect_rows(origin, rot @ pixel_ray(u, v, *self.cam), self.planes, self.d_max)
+            hit = self.locator.locate(origin, rot, self.cam, u, v, d.bbox.size_x, d.bbox.size_y)
             dets.append(Det(u, v, d.bbox.size_x, d.bbox.size_y, score, label,
                             tuple(float(x) for x in hit[0]) if hit else None))
         return dets
@@ -257,7 +282,7 @@ class ScannerNode(Node):
         t = now.nanoseconds * 1e-9
         dt = 1.0 / self.rate if self.t_last is None else max(0.0, min(0.2, t - self.t_last))
         self.t_last = t
-        if self.joints is None or self.cam is None or not self.enabled:
+        if self.joints is None or self.cam is None or not self.enabled or not self.servo_ready:
             return
         dets = None
         while self.pending:                       # oldest first; wait (max 1 s) for TF at the image time
@@ -311,8 +336,8 @@ class ScannerNode(Node):
     # ------------------------------------------------------------------ Foxglove overlay
     def _publish_debug(self) -> None:
         frame, out = self.frame, self.last_out
-        if frame is None or out is None or self.cam is None:
-            return
+        if frame is None or out is None or self.cam is None or self.pub_dbg.get_subscription_count() == 0:
+            return                      # nobody watching: save the decode / draw / encode on the RPi
         img = cv2.imdecode(np.frombuffer(frame.data, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return

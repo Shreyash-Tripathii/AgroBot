@@ -82,8 +82,10 @@ agrobot_base_controller:
     wheel_radius: 0.0325
     # Skid-steer scrubs, so the effective track is wider than the geometric one.
     # Tune empirically (rotate in place, compare odom yaw to real yaw). If you change
-    # this, set the same value (wheel_separation) on fuzzy_gain_scheduler.
-    wheel_separation_multiplier: 1.0
+    # this, set wheel_separation x this value on fuzzy_gain_scheduler.
+    # 1.71 = measured 2026-12-12 (spins on the spot at 1.0 and 1.5 rad/s, both ways): the wheels turned 1.64-1.79 x
+    # what the IMU saw at 1.0. Only read at start-up: restart the hardware service after changing it.
+    wheel_separation_multiplier: 1.71
     wheel_radius_multiplier: 1.0
 
     odom_frame_id: odom
@@ -138,7 +140,10 @@ yaw_heading_controller:
     kd: 0.15
     ki: 0.0
     max_angular_vel: 2.0          # rad/s clamp
-    max_heading_error: 0.785      # ~45 deg anti-windup clamp
+    # cap on the heading error the hold may store and correct: kp x 0.15 = at most ~0.33 rad/s of its own turn on top of
+    # Nav2's command (was 0.785 rad = 45 deg -> up to 1.73 rad/s: it kept steering to a stale target after slip / pauses
+    # and fought Nav2, the 2026-12-07 veer). Still cancels drift and bumps when driving straight or under teleop.
+    max_heading_error: 0.15
     cmd_timeout: 0.5              # s without /cmd_vel -> stop
     pass_through_without_imu: false  # true: drive without heading hold if the IMU is lost
 
@@ -153,7 +158,7 @@ fuzzy_gain_scheduler:
     left_wheel_names: ["front_left_wheel_joint", "rear_left_wheel_joint"]
     right_wheel_names: ["front_right_wheel_joint", "rear_right_wheel_joint"]
     wheel_radius: 0.0325
-    wheel_separation: 0.22        # keep equal to agrobot_base_controller's
+    wheel_separation: 0.376       # = agrobot_base_controller's wheel_separation (0.22) x its multiplier (1.71)
     schedule_rate_hz: 5.0
     lpf_alpha: 0.75
     gain_deadzone: 0.15

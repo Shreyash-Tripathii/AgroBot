@@ -10,8 +10,8 @@ scan_to_scan_filter_chain:
       type: laser_filters/LaserScanBoxFilter
       params:
         box_frame: base_link
-        min_x: -0.22
-        max_x: -0.02
+        min_x: -0.19
+        max_x: 0.035
         min_y: -0.10
         max_y: 0.10
         min_z: -0.10

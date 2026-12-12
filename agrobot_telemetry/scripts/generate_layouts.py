@@ -138,6 +138,18 @@ def panel_3d():
     }
 
 
+def with_voxel_cloud(panel):
+    """The 3D voxel map as RViz shows it: solid cubes the size of a voxel (2 cm) in the camera's colours, on RViz's
+    grey (dim colours vanish on a darker background), with the 2D map faded so it does not outshine them."""
+    panel['topics']['/voxel_map/cloud'] = {
+        'visible': True, 'pointShape': 'cube', 'cubeSize': 0.022, 'cubeOutline': False, 'colorMode': 'rgb',
+        'colorField': 'rgb', 'explicitAlpha': 1, 'decayTime': 0, 'frameLocked': True}
+    panel['topics']['/map']['alpha'] = 0.45
+    panel['topics']['/local_costmap/costmap']['alpha'] = 0.25
+    panel['scene']['backgroundColor'] = '#303030'
+    return panel
+
+
 ARM_PLANNER = 'AgroBotArmPlanner.Arm Planner'   # local extensions are named <displayName>.<panel> (foxglove/extension)
 
 
@@ -146,7 +158,7 @@ def mission_control():
         '3D:main', 'Image:camera', 'Plot:speed', 'Plot:yaw', 'Teleop:teleop', 'DiagnosticSummary:diag')}
     ids['arm'] = pid(ARM_PLANNER, 'armplanner')
     cfg = {
-        ids['3D:main']: panel_3d(),
+        ids['3D:main']: with_voxel_cloud(panel_3d()),
         ids['Image:camera']: {'imageMode': {'imageTopic': '/camera/image_raw/compressed',
                                             'calibrationTopic': '/camera/camera_info'},
                               'foxglovePanelTitle': 'Arm camera'},
@@ -308,9 +320,9 @@ def autonomy():
     the Nav2 plugins loaded in every part of the stack and the live log."""
     ids = {k: pid(*k.split(':')) for k in (
         ('3D:map', 'Teleop:drive', 'Plot:speed', 'Plot:yaw') + AUTONOMY_KEYS)}
-    nav3d = panel_3d()
-    nav3d['cameraState'].update({'distance': 16, 'phi': 28, 'thetaOffset': 0})
-    nav3d['topics']['/global_costmap/costmap']['visible'] = True
+    nav3d = with_voxel_cloud(panel_3d())
+    nav3d['cameraState'].update({'distance': 10, 'phi': 40, 'thetaOffset': 0})      # tilted: shows the cloud's height
+    nav3d['topics']['/global_costmap/costmap'].update({'visible': True, 'alpha': 0.2})
     nav3d['foxglovePanelTitle'] = 'Map / costmaps / plans  (click to set goal or pose estimate)'
     cfg = {
         ids['3D:map']: nav3d,
@@ -354,7 +366,7 @@ def crop_scanner():
     p3 = panel_3d()
     p3['topics'] = {
         '/registry/markers': {'visible': True},
-        # 3D voxel map (agrobot_voxel_mapping voxel_map_server): occupied voxel centres, coloured by height
+        # 3D voxel map (agrobot_vegetable_scanner voxel_map_server): occupied voxel centres, coloured by height
         '/voxel_map/cloud': {'visible': True, 'colorMode': 'colormap', 'colorField': 'z', 'colorMap': 'turbo',
                              'pointSize': 4, 'pointShape': 'square', 'decayTime': 0},
         '/scan': {'visible': True, 'colorMode': 'flat', 'flatColor': '#22d3eeff', 'pointSize': 2,

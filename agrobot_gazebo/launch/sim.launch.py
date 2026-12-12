@@ -194,7 +194,7 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='false',
                               description='Also open RViz (agrobot_telemetry: Nav2 panel + MotionPlanning)'),
         DeclareLaunchArgument('voxel_view', default_value='false',
-                              description='With rviz:=true: show the 3D voxel map displays (agrobot_voxel_mapping)'),
+                              description='With rviz:=true: show the 3D voxel map displays (agrobot_vegetable_scanner)'),
         DeclareLaunchArgument('x', default_value='0.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('z', default_value='0.05'),

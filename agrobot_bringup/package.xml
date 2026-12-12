@@ -27,6 +27,8 @@
   <exec_depend>laser_filters</exec_depend>
   <exec_depend>sllidar_ros2</exec_depend>
   <exec_depend>agrobot_telemetry</exec_depend>
+  <exec_depend>agrobot_vegetable_scanner</exec_depend>  <!-- camera_node.py -->
+  <exec_depend>domain_bridge</exec_depend>  <!-- PC link -->
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

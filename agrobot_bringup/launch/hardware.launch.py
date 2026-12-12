@@ -9,6 +9,10 @@ and the EKF.
   ros2 launch agrobot_bringup hardware.launch.py use_arm:=false mock_imu:=true  # bench test
   ros2 launch agrobot_bringup hardware.launch.py moveit:=false   # without MoveIt move_group
 
+Also the arm's USB webcam (camera:=true): agrobot_vegetable_scanner camera_node.py publishes
+/camera/image_raw/compressed + /camera/camera_info, and the PC link (pc_link:=true, pc_link.launch.py) bridges that
+stream to the PC's ROS domain, where the detector runs, and the detections back. Nothing else is shared with the PC.
+
 No RViz here. With use_arm (default) this also runs MoveIt's move_group (planning); it is skipped
 with a warning if MoveIt / agrobot_moveit_config is not installed on this machine. View and drive
 everything from a PC with ONE window:
@@ -215,6 +219,28 @@ def launch_setup(context, *args, **kwargs):
         if _flag(context, 'arm_commander'):
             actions.append(Node(package='agrobot_telemetry', executable='arm_commander.py', name='arm_commander',
                                 output='log'))
+    # ---- arm camera -> /camera/image_raw/compressed (cores 2-3: the detector runs on the PC now) ----
+    if _flag(context, 'camera'):
+        cam = {k: LaunchConfiguration(f'camera_{k}').perform(context)
+               for k in ('device', 'width', 'height', 'fps', 'calibration', 'v4l2_ctls')}
+        actions.append(Node(
+            package='agrobot_vegetable_scanner', executable='camera_node.py', name='camera', output='screen',
+            prefix=f"taskset -c {LaunchConfiguration('camera_cpus').perform(context)}",
+            parameters=[{'source': cam['device'], 'width': int(cam['width']), 'height': int(cam['height']),
+                         'fps': float(cam['fps']), 'calibration': cam['calibration'],
+                         'v4l2_ctls': cam['v4l2_ctls']}]))
+    # ---- PC link: camera -> PC domain, detections -> here (domain_bridge) ----
+    if _flag(context, 'pc_link'):
+        try:
+            get_package_share_directory('domain_bridge')
+        except PackageNotFoundError:
+            actions.append(LogInfo(msg='[hardware] domain_bridge is not installed: no PC link (camera -> PC detector). '
+                                       'sudo apt install ros-jazzy-domain-bridge, then restart this service.'))
+            return actions
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(get_package_share_directory('agrobot_bringup'), 'launch',
+                                                       'pc_link.launch.py')),
+            launch_arguments={'pc_domain': LaunchConfiguration('pc_domain')}.items()))
     return actions
 
 
@@ -245,5 +271,17 @@ def generate_launch_description():
                               description="'auto' = scan ttyUSB*/ttyACM*, or a device path"),
         DeclareLaunchArgument('port_timeout', default_value='10',
                               description='Seconds to wait for the ESP32 to enumerate'),
+        DeclareLaunchArgument('camera', default_value='true', description='Publish the arm USB webcam'),
+        DeclareLaunchArgument('camera_device', default_value='0', description='/dev/video<N>'),
+        DeclareLaunchArgument('camera_width', default_value='640'),
+        DeclareLaunchArgument('camera_height', default_value='360'),
+        DeclareLaunchArgument('camera_fps', default_value='10'),
+        DeclareLaunchArgument('camera_calibration', default_value='',
+                              description='camera_calibration YAML (README: Calibrating the camera); needed for 3D mapping'),
+        DeclareLaunchArgument('camera_v4l2_ctls', default_value='brightness=128,gain=64,backlight_compensation=0'),
+        DeclareLaunchArgument('camera_cpus', default_value='2,3'),
+        DeclareLaunchArgument('pc_link', default_value='true',
+                              description='Bridge the camera to the PC domain and its detections back (domain_bridge)'),
+        DeclareLaunchArgument('pc_domain', default_value='77', description="the PC's ROS_DOMAIN_ID"),
         OpaqueFunction(function=launch_setup),
     ])

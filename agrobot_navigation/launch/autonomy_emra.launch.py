@@ -19,9 +19,10 @@ Unified master launch file for agrobot_navigation:
 import os
 import glob
 import shutil
+import subprocess
 from datetime import datetime
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -237,7 +238,22 @@ def launch_setup(context, *args, **kwargs):
             )
         )
 
-        if LaunchConfiguration('record').perform(context).strip().lower() in ('true', '1', 'yes'):
+        record = LaunchConfiguration('record').perform(context).strip().lower() in ('true', '1', 'yes')
+        # arm sweep while mapping (sweep:=auto follows record): the camera must face the crop rows for the 3D survey.
+        # Sweep-only scanner (servo + canopy_scanner, no detector / registry); it waits for arm_controller itself.
+        # Not with explore: without a detector the scanner would cap Nav2's speed for coverage.
+        sweep_arg = LaunchConfiguration('sweep').perform(context).strip().lower()
+        sweep = record if sweep_arg in ('', 'auto') else sweep_arg in ('true', '1', 'yes')
+        if sweep and not explore:
+            actions.append(LogInfo(msg='[Autonomy] arm holds the camera still, facing the row'))
+            actions.append(IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(os.path.join(
+                    get_package_share_directory('agrobot_vegetable_scanner'), 'launch', 'scanner.launch.py')),
+                launch_arguments={'sim': str(sim).lower(), 'detector': 'false', 'registry': 'false',
+                                  'scanner': 'true', 'servo': 'true',
+                                  # still camera (the servos lag their reported angle), ~9 deg down: lidar plane in view from 0.4 m
+                                  'hold_wrist': '0.03'}.items()))
+        if record:
             # 3D survey beside the map: <name>_3d/{bag, params, survey_info.yaml}; build it with build_voxel_map.py
             sdir = os.path.join(maps_dir, clean_name + '_3d')
             os.makedirs(os.path.join(sdir, 'params'), exist_ok=True)
@@ -248,8 +264,18 @@ def launch_setup(context, *args, **kwargs):
                 fh.write(f"map: {clean_name}\nstarted: {datetime.now().isoformat(timespec='seconds')}\n"
                          f"sim: {sim}\nloop_closure: {loop_closure}\nlaunch: {os.path.basename(__file__)}\n")
             actions.append(LogInfo(msg=f"[Autonomy] RECORDING survey bag to {sdir}/bag"))
+            # when mapping stops: push map + survey to the PC (survey_push.sh waits for the saved map and the closed
+            # bag; it runs in its own session, so Ctrl-C / the shutdown does not stop it)
+            push = os.path.join(get_package_prefix('agrobot_vegetable_scanner'), 'lib', 'agrobot_vegetable_scanner',
+                                'survey_push.sh')
+            actions.append(RegisterEventHandler(OnShutdown(on_shutdown=[OpaqueFunction(
+                function=lambda _ctx: [subprocess.Popen(
+                    [push, maps_dir, clean_name], start_new_session=True, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)] and [])])))
             actions.append(ExecuteProcess(
-                cmd=['ros2', 'bag', 'record', '-o', os.path.join(sdir, 'bag')] + (['--use-sim-time'] if use_sim_time else [])
+                cmd=['ros2', 'bag', 'record', '-o', os.path.join(sdir, 'bag'), '--qos-profile-overrides-path',
+                     os.path.join(share_dir, 'config', 'survey_record_qos.yaml')]
+                    + (['--use-sim-time'] if use_sim_time else [])
                     + ['/camera/image_raw/compressed', '/camera/camera_info', '/tf', '/tf_static', '/joint_states',
                        '/scan', '/odometry/filtered']
                     + (['/ground_truth/poses'] if sim else []),
@@ -373,7 +399,7 @@ def launch_setup(context, *args, **kwargs):
         # 3D voxel layer: voxel_map:=<dir> explicitly, or voxel:=true -> the survey beside the chosen map
         voxel_map = os.path.expanduser(LaunchConfiguration('voxel_map').perform(context).strip())
         if not voxel_map and LaunchConfiguration('voxel').perform(context).strip().lower() in ('true', '1', 'yes'):
-            from agrobot_voxel_mapping.survey import red_banner, survey_dir
+            from agrobot_vegetable_scanner.voxel.survey import red_banner, survey_dir
             sd = survey_dir(map_yaml_path)
             if os.path.isfile(os.path.join(sd, 'voxels.npz')):
                 voxel_map = sd
@@ -391,14 +417,14 @@ def launch_setup(context, *args, **kwargs):
                 with open(report, encoding='utf-8') as fh:
                     rep = json.load(fh)
                 if rep.get('poses') == 'tf' and rep.get('map_odom_jumps', 0) > 0:
-                    from agrobot_voxel_mapping.survey import red_banner
+                    from agrobot_vegetable_scanner.voxel.survey import red_banner
                     red_banner(['WARNING: VOXEL LAYER MAY BE MISALIGNED',
                                 f"built from the recorded poses, but map->odom jumped {rep['map_odom_jumps']} time(s) "
                                 f"(up to {rep.get('map_odom_jump_max_cm', '?')} cm, slam loop closure)",
                                 'rebuild: build_voxel_map.py <survey> --poses relocalize'])
-            nav2_files.append(os.path.join(get_package_share_directory('agrobot_voxel_mapping'), 'config',
+            nav2_files.append(os.path.join(get_package_share_directory('agrobot_vegetable_scanner'), 'config',
                                            'nav2_voxel_layer.yaml'))
-            actions.append(Node(package='agrobot_voxel_mapping', executable='voxel_map_server.py',
+            actions.append(Node(package='agrobot_vegetable_scanner', executable='voxel_map_server.py',
                                 name='voxel_map_server', output='screen',
                                 parameters=[{'map': voxel_map, 'use_sim_time': use_sim_time}]))
 
@@ -456,11 +482,13 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'voxel_map',
             default_value='',
-            description="localization mode: directory (or voxels.npz) of a 3D voxel map from agrobot_voxel_mapping: "
+            description="localization mode: directory (or voxels.npz) of a 3D voxel map from agrobot_vegetable_scanner: "
                         "adds its obstacle footprint to the costmaps and serves it to MoveIt; empty = off",
         ),
         DeclareLaunchArgument('loop_closure', default_value='true',
                               description="mapping mode: false = slam_toolbox without loop closing (no map->odom jumps)"),
+        DeclareLaunchArgument('sweep', default_value='auto',
+                              description="mapping mode: arm holds the camera facing the row (3D survey); auto = with record:=true"),
         DeclareLaunchArgument('record', default_value='false',
                               description="mapping mode: also record the 3D survey (camera, TF, joints) + the params "
                                           "into <map name>_3d/ beside the map"),

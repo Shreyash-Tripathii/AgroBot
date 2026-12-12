@@ -1,0 +1,24 @@
+# Arm webcam (Logitech C270) at 640x360 MJPG, calibrated 2026-12-11 with a 9x7 inner-corner board (20.7 mm squares,
+# mounted flat). camera_calibration run (fixed aspect, no tangential, k1 k2), then refit on the 58 of 88 views with
+# reprojection error <= 1 px (moving-board / rolling-shutter views dropped): rms 0.61 px, bootstrap std
+# fx ~12 px, cx / cy ~10 px. Used by camera_node via hardware.launch.py camera_calibration:=<this file>.
+image_width: 640
+image_height: 360
+camera_name: arm_camera
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [657.51778, 0.00000, 282.32613, 0.00000, 657.51778, 163.49378, 0.00000, 0.00000, 1.00000]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.07522, -0.03797, 0.00000, 0.00000, 0.00000]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.00000, 0.00000, 0.00000, 0.00000, 1.00000, 0.00000, 0.00000, 0.00000, 1.00000]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [657.51778, 0.00000, 282.32613, 0.00000, 0.00000, 657.51778, 163.49378, 0.00000, 0.00000, 0.00000, 1.00000, 0.00000]

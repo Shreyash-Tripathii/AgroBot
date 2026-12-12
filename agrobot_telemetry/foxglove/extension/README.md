@@ -21,6 +21,7 @@ npm run package                    # or: build a .foxe to install on another mac
 
 - Orange ball = goal end effector. Drag its arrows: the translucent orange arm follows (IK, position
   only). The ball turns red when the point is unreachable.
+- "3D map" shows the voxel map (`/voxel_map/cloud`, published in localization with `voxel:=true`) around the robot.
 - Sliders and the Preset menu also set the goal. Presets come from `agrobot.srdf`.
 - Plan previews the trajectory on the ghost, Execute runs the last plan through MoveIt,
   Plan & Execute does both, Stop cancels.

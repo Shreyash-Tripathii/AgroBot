@@ -71,6 +71,9 @@ def generate_launch_description():
         DeclareLaunchArgument('monitor', default_value='true', description='Run telemetry_monitor'),
         DeclareLaunchArgument('stack', default_value='default',
                               description='default (DWB + AMCL) | emra (EMRA controller + EMRA localizer), also for the Foxglove buttons'),
+        DeclareLaunchArgument('autonomy_args', default_value='record:=true voxel:=true',
+                              description='Appended to every autonomy launch of the Foxglove buttons: mapping records '
+                                          'the 3D survey (and pushes it to the PC), localization loads its voxel map'),
         DeclareLaunchArgument('autonomy', default_value='false',
                               description='Also launch agrobot_navigation autonomy.launch.py'),
         DeclareLaunchArgument('mode', default_value='explore',
@@ -83,6 +86,7 @@ def generate_launch_description():
              condition=IfCondition(lc('lidar'))),
         _include('agrobot_telemetry', 'foxglove.launch.py', {
             'port': lc('port'), 'address': lc('address'),
-            'arm_commander': lc('arm_commander'), 'monitor': lc('monitor'), 'stack': lc('stack')}),
+            'arm_commander': lc('arm_commander'), 'monitor': lc('monitor'), 'stack': lc('stack'),
+            'autonomy_args': lc('autonomy_args')}),
         OpaqueFunction(function=_autonomy),
     ])

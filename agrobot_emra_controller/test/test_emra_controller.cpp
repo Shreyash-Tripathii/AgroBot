@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 
+#include "agrobot_emra_controller/controller_core.hpp"
 #include "agrobot_emra_controller/emra.hpp"
 #include "agrobot_emra_controller/scenarios.hpp"
 
@@ -328,4 +329,24 @@ int main(int argc, char ** argv)
 {
   testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
+}
+
+TEST(MinDriveSpeed, RaisesSlowDrivingButNeverAStopATurnOrAPause)
+{
+  auto run = [](double v, double w, double cap) {
+      applyMinDriveSpeed(v, w, 0.1, cap, 1.0);
+      return std::array<double, 2>{v, w};
+    };
+  EXPECT_NEAR(run(0.025, 0.06, 0.2)[0], 0.1, 1e-9);       // slow drive: raised ...
+  EXPECT_NEAR(run(0.025, 0.06, 0.2)[1], 0.24, 1e-9);      // ... on the same arc
+  EXPECT_EQ(run(0.0, 0.3, 0.2)[0], 0.0);                  // turning on the spot
+  EXPECT_EQ(run(0.0, 0.3, 0.2)[1], 0.3);
+  EXPECT_EQ(run(0.04, 0.05, 0.001)[0], 0.0);              // paused by the scanner's speed limit: full stop
+  EXPECT_EQ(run(0.04, 0.05, 0.001)[1], 0.0);
+  EXPECT_EQ(run(0.03, 0.0, 0.07)[0], 0.03);               // a real limit below the minimum is respected
+  EXPECT_EQ(run(-0.05, 0.0, 0.2)[0], -0.05);              // reversing
+  EXPECT_EQ(run(0.15, 0.1, 0.2)[0], 0.15);                // already fast enough
+  const auto sharp = run(0.02, 0.8, 0.2);                 // sharp turn: capped by the turn rate, same arc
+  EXPECT_NEAR(sharp[1], 1.0, 1e-9);
+  EXPECT_NEAR(sharp[0] / sharp[1], 0.02 / 0.8, 1e-9);
 }

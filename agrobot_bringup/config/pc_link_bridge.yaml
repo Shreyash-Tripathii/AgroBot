@@ -1,0 +1,26 @@
+# PC link (domain_bridge): only these topics cross between the robot's ROS domain (ROS_DOMAIN_ID, Ethernet-only DDS)
+# and the PC's domain (pc_domain, Wi-Fi). launch/pc_link.launch.py fills in from_domain (robot) / to_domain (PC).
+# robot -> PC: the camera stream for the detector. Best effort, depth 1: a Wi-Fi hiccup drops frames, never queues.
+# PC -> robot (reversed): the detections + the frames they were made on (the registry's snapshots).
+name: pc_link
+from_domain: 0
+to_domain: 77
+topics:
+  camera/image_raw/compressed:
+    type: sensor_msgs/msg/CompressedImage
+    qos: {reliability: best_effort, depth: 1}
+  camera/camera_info:
+    type: sensor_msgs/msg/CameraInfo
+    qos: {reliability: best_effort, depth: 1}
+  vegetable_maturity/detections_2d:
+    type: vision_msgs/msg/Detection2DArray
+    reversed: true
+    qos: {reliability: reliable, depth: 10}
+  vegetable_maturity/detections:
+    type: std_msgs/msg/String
+    reversed: true
+    qos: {reliability: reliable, depth: 10}
+  vegetable_maturity/frame/compressed:      # reliable: crop_registry subscribes reliably (snapshots)
+    type: sensor_msgs/msg/CompressedImage
+    reversed: true
+    qos: {reliability: reliable, depth: 2}

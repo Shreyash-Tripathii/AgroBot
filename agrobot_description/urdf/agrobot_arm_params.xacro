@@ -16,17 +16,18 @@
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- ===== Mount pose on base_link (default: rear edge of the chassis top) ===== -->
-  <xacro:property name="arm_mount_x" value="${-chassis_length/2 + 0.03}"/>
+  <!-- ===== Mount pose on base_link (yaw axis 21 cm behind the bumper front) ===== -->
+  <xacro:property name="arm_mount_x" value="-0.063"/>
   <xacro:property name="arm_mount_y" value="0.0"/>
   <xacro:property name="arm_mount_z" value="${chassis_height/2}"/>
   <xacro:property name="arm_mount_yaw" value="0.0"/>  <!-- rad; 0 = camera looks forward at home -->
 
-  <!-- ===== Link geometry (metres) ===== -->
+  <!-- ===== Link geometry (metres), measured on the robot 2026-12-11 ===== -->
   <xacro:property name="arm_base_height" value="0.045"/>    <!-- yaw servo housing: mount -> yaw axis -->
-  <xacro:property name="arm_turret_length" value="0.060"/>  <!-- yaw axis -> shoulder axis -->
-  <xacro:property name="arm_upper_length" value="0.120"/>   <!-- shoulder axis -> wrist axis -->
-  <xacro:property name="arm_wrist_length" value="0.080"/>   <!-- wrist axis -> camera mount -->
+  <xacro:property name="arm_turret_length" value="0.025"/>  <!-- yaw axis -> shoulder axis (18.5 cm above the floor) -->
+  <xacro:property name="arm_shoulder_x" value="-0.020"/>     <!-- shoulder axis behind the yaw axis -->
+  <xacro:property name="arm_upper_length" value="0.080"/>    <!-- shoulder axis -> wrist axis -->
+  <xacro:property name="arm_wrist_length" value="0.089"/>   <!-- wrist axis -> lens height -->
   <xacro:property name="arm_link_width" value="0.030"/>     <!-- box size along the joint axis (y) -->
   <xacro:property name="arm_link_thickness" value="0.020"/> <!-- box size in the swing direction (x) -->
   <xacro:property name="arm_base_size_x" value="0.045"/>    <!-- servo housing footprint -->
@@ -45,12 +46,12 @@
   <xacro:property name="camera_mass" value="0.100"/>
   <!-- camera_link (back face of the camera) relative to the TIP of arm_wrist_link
        (arm frame at home: x forward, z up). Rotate with roll/pitch/yaw if needed. -->
-  <xacro:property name="camera_offset_x" value="0.020"/>
-  <xacro:property name="camera_offset_y" value="0.0"/>
+  <xacro:property name="camera_offset_x" value="0.0034"/>  <!-- lens front = this + camera_size_x -->
+  <xacro:property name="camera_offset_y" value="0.015"/>
   <xacro:property name="camera_offset_z" value="0.0"/>
   <xacro:property name="camera_roll" value="0.0"/>
-  <xacro:property name="camera_pitch" value="0.0"/>
-  <xacro:property name="camera_yaw" value="0.0"/>
+  <xacro:property name="camera_pitch" value="-0.070"/>  <!-- from check_camera_mount.py -->
+  <xacro:property name="camera_yaw" value="-0.021"/>
 
   <!-- ===== Joints: servo channel, limits, home pose ===== -->
   <!-- lower/upper in rad; velocity rad/s (also the host slew limit); effort N*m
@@ -63,7 +64,7 @@
   <xacro:property name="arm_yaw_effort" value="0.9"/>
 
   <xacro:property name="arm_shoulder_channel" value="1"/>
-  <xacro:property name="arm_shoulder_lower" value="${-pi/2}"/>
+  <xacro:property name="arm_shoulder_lower" value="-1.46"/>  <!-- servo pulse floor, see zero_us -->
   <xacro:property name="arm_shoulder_upper" value="${pi/2}"/>
   <xacro:property name="arm_shoulder_home" value="0.0"/>
   <xacro:property name="arm_shoulder_velocity" value="1.5"/>
@@ -84,9 +85,11 @@
   <xacro:property name="arm_servo_max_us" value="2500"/>
   <xacro:property name="arm_yaw_zero_us" value="1500"/>
   <xacro:property name="arm_yaw_us_per_rad" value="${2000/pi}"/>
-  <xacro:property name="arm_shoulder_zero_us" value="1500"/>
+  <!-- 1433: at 1500 the real arm leaned 6 deg forward -->
+  <xacro:property name="arm_shoulder_zero_us" value="1433"/>
   <xacro:property name="arm_shoulder_us_per_rad" value="${2000/pi}"/>
   <xacro:property name="arm_wrist_zero_us" value="1500"/>
-  <xacro:property name="arm_wrist_us_per_rad" value="${2000/pi}"/>
+  <!-- negative: the real wrist servo is mounted reversed relative to the URDF axis (+y) -->
+  <xacro:property name="arm_wrist_us_per_rad" value="${-2000/pi}"/>
 
 </robot>

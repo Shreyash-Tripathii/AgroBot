@@ -1,13 +1,16 @@
-"""Monocular ray / crop-row-plane geometry (ROS-free).
+"""Monocular ray geometry (ROS-free): where a detection is in the map.
 
-A detection's pixel (u, v) defines a ray from the camera centre. With the camera pose in the map frame and
-the crop rows modelled as vertical planes, the vegetable lies where that ray meets the nearest row plane.
+A detection's pixel (u, v) defines a ray from the camera centre. With the camera pose in the map frame, the vegetable
+is where that ray first meets the 3D voxel map of the field (Locator with a VoxelMap, the normal case), or, legacy,
+where it meets the nearest hand-measured crop-row plane.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
+import yaml
 
 
 def pixel_ray(u: float, v: float, fx: float, fy: float, cx: float, cy: float) -> np.ndarray:
@@ -76,3 +79,54 @@ def intersect_rows(origin: np.ndarray, direction: np.ndarray, planes: list[RowPl
         if best is None or t < best[2]:
             best = (p, pl, t)
     return best
+
+
+class Locator:
+    """Map point of a detection box: ray-cast into the voxel map (5 rays over the inner half of the box, median
+    depth + fruit_radius), or the legacy row planes when no voxel map is given."""
+
+    def __init__(self, voxels=None, planes: list[RowPlane] | None = None, d_max: float = 2.0,
+                 fruit_radius: float = 0.035, ground_z: float = 0.03, fruit_size: float = 0.07,
+                 size_fallback: bool = True) -> None:
+        self.voxels, self.planes = voxels, planes or []
+        self.d_max, self.fruit_radius, self.ground_z = d_max, fruit_radius, ground_z
+        # box width -> expected distance (pinhole: w_px = fx * size / d); 0 disables the size check
+        self.fruit_size, self.size_fallback = fruit_size, size_fallback
+
+    @property
+    def ready(self) -> bool:
+        return self.voxels is not None or bool(self.planes)
+
+    def locate(self, origin: np.ndarray, rot: np.ndarray, cam: tuple, u: float, v: float, w: float = 0.0,
+               h: float = 0.0) -> tuple[np.ndarray, str] | None:
+        """(map point, what it hit) or None. rot / origin: camera optical frame in the map; cam: fx, fy, cx, cy."""
+        centre = rot @ pixel_ray(u, v, *cam)
+        if self.voxels is not None:
+            offs = ((0, 0), (-0.25, 0), (0.25, 0), (0, -0.25), (0, 0.25))
+            rays = [rot @ pixel_ray(u + du * w, v + dv * h, *cam) for du, dv in offs]
+            size = max(w, h)
+            d_exp = cam[0] * self.fruit_size / size if self.fruit_size > 0 and size > 1 else None
+            p = self.voxels.locate(origin, rays, centre, self.d_max, self.fruit_radius, self.ground_z, d_exp)
+            if p is not None:
+                return p, "voxel map"
+            if d_exp is not None and self.size_fallback and d_exp <= self.d_max:
+                # the fruit is not in the map (a hole): its size alone says how far it is (monocular, coarser)
+                return origin + (d_exp + self.fruit_radius) * centre, "box size (not in the voxel map)"
+            return None
+        hit = intersect_rows(origin, centre, self.planes, self.d_max)
+        return None if hit is None else (hit[0], hit[1].name)
+
+
+def make_locator(voxel_map: str, row_planes: str, d_max: float, fruit_radius: float, ground_z: float,
+                 log=print, fruit_size: float = 0.07, size_fallback: bool = True) -> Locator:
+    """The voxel map when `voxel_map` (dir or voxels.npz) is set, else the row planes of `row_planes` (YAML)."""
+    if voxel_map:
+        from .voxel.raycast import VoxelMap
+        vm = VoxelMap.load(os.path.expanduser(voxel_map))
+        log(f"locating detections in the voxel map {voxel_map} ({len(vm)} occupied voxels of {vm.res * 100:.0f} cm)")
+        return Locator(voxels=vm, d_max=d_max, fruit_radius=fruit_radius, ground_z=ground_z, fruit_size=fruit_size,
+                       size_fallback=size_fallback)
+    cfg = yaml.safe_load(open(row_planes)) if row_planes else {}
+    planes = [RowPlane.from_dict(k, v) for k, v in (cfg or {}).get("planes", {}).items()]
+    log(f"locating detections on {len(planes)} row planes (legacy, {row_planes or 'none'})")
+    return Locator(planes=planes, d_max=d_max)

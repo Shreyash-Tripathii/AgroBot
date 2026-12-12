@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Crop registry: monocular ray / row-plane localisation of detections + SQLite de-duplication + Foxglove markers.
+"""Crop registry: monocular localisation of detections in the 3D voxel map + SQLite de-duplication + Foxglove markers.
 
-For every detection (conf >= min_conf): ray through the box centre (camera_info intrinsics) -> map frame with TF at
-the image time -> nearest crop-row plane (row_planes YAML) within d_max -> CropRegistry.observe(). A snapshot
+For every detection (conf >= min_conf): rays through the box (camera_info intrinsics) -> map frame with TF at the
+image time -> first surface of the voxel map (voxel_map: dir or voxels.npz from build_voxel_map.py; median of 5 rays
++ fruit_radius) within d_max -> CropRegistry.observe(). Legacy: without voxel_map, the nearest crop-row plane
+(row_planes YAML). A snapshot
 crop of the frame is saved whenever a record gets a better label.
 
   in   /vegetable_maturity/detections_2d, /camera/camera_info, /vegetable_maturity/frame/compressed, /scanner/state,
@@ -36,7 +38,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from vision_msgs.msg import Detection2DArray
 from visualization_msgs.msg import Marker, MarkerArray
 
-from agrobot_vegetable_scanner.geometry import RowPlane, intersect_rows, pixel_ray, quat_to_matrix
+from agrobot_vegetable_scanner.geometry import make_locator, pixel_ray, quat_to_matrix
 from agrobot_vegetable_scanner.registry_db import CropRegistry
 
 MATURITY_RGB = {"unripe": (0.15, 0.75, 0.2), "turning": (1.0, 0.85, 0.1), "ripe": (0.9, 0.1, 0.1),
@@ -58,15 +60,19 @@ class RegistryNode(Node):
         self.d_max = float(p("d_max", 2.0, dyn).value)
         data_dir = Path(os.path.expanduser(p("data_dir", "~/agrobot_crop_registry").value))
         planes_file = p("row_planes", "").value
+        self.locator = make_locator(p("voxel_map", "").value, planes_file, self.d_max,
+                                    float(p("fruit_radius", 0.035).value), float(p("ground_z", 0.03).value),
+                                    self.get_logger().info, float(p("fruit_size", 0.07).value),
+                                    bool(p("size_fallback", True).value))
         self.registry = CropRegistry(str(data_dir / "crop_registry.db"), radius=float(p("merge_radius", 0.12, dyn).value),
                                      confirm_count=int(p("confirm_count", 3).value))
         self.img_dir = data_dir / "images"
         self.img_dir.mkdir(parents=True, exist_ok=True)
-        cfg = yaml.safe_load(open(planes_file)) if planes_file else {"planes": {}}
-        self.planes = [RowPlane.from_dict(k, v) for k, v in cfg.get("planes", {}).items()]
+        cfg = (yaml.safe_load(open(planes_file)) or {}) if planes_file and self.locator.voxels is None else {}
+        self.planes = self.locator.planes                # drawn in Foxglove only in the legacy plane mode
         self.plane_height = float(cfg.get("visual_height", 0.6))
-        if not self.planes:
-            self.get_logger().error("no row planes configured: nothing can be localised")
+        if not self.locator.ready:
+            self.get_logger().error("no voxel map and no row planes: nothing can be localised")
 
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
@@ -75,7 +81,7 @@ class RegistryNode(Node):
         self.scanner_state = "?"
         self.pixel_error = 0.0
         self.last_ray = None                         # (origin, hit point or end point, hit?)
-        self.stats = {"processed": 0, "localised": 0, "no_plane": 0, "tf_fail": 0}
+        self.stats = {"processed": 0, "localised": 0, "no_hit": 0, "tf_fail": 0}
         self.lock = threading.Lock()
 
         # detections wait `latency_s` before they are localised, so TF (odometry) has caught up with the image time
@@ -96,7 +102,7 @@ class RegistryNode(Node):
         self.pub_markers = self.create_publisher(MarkerArray, "/registry/markers", 2)
         self.pub_stats = self.create_publisher(String, "/registry/stats", 2)
         self.create_timer(0.5, self._publish)
-        self.get_logger().info(f"crop registry: {data_dir / 'crop_registry.db'}, {len(self.planes)} row planes")
+        self.get_logger().info(f"crop registry: {data_dir / 'crop_registry.db'}")
 
     def _on_info(self, m: CameraInfo) -> None:
         self.cam = (m.k[0], m.k[4], m.k[2], m.k[5])
@@ -145,15 +151,16 @@ class RegistryNode(Node):
                 continue
             self.stats["processed"] += 1
             u, v = d.bbox.center.position.x, d.bbox.center.position.y
-            ray = rot @ pixel_ray(u, v, *self.cam)
-            hit = intersect_rows(origin, ray, self.planes, self.d_max)
+            hit = self.locator.locate(origin, rot, self.cam, u, v, d.bbox.size_x, d.bbox.size_y)
             if hit is None:
-                self.stats["no_plane"] += 1
-                self.last_ray = (origin, origin + ray * self.d_max, False)
+                self.stats["no_hit"] += 1
+                self.last_ray = (origin, origin + rot @ pixel_ray(u, v, *self.cam) * self.d_max, False)
                 continue
             point = hit[0]
             self.last_ray = (origin, point, True)
             self.stats["localised"] += 1
+            if hit[1] != "voxel map":
+                self.stats["size_only"] = self.stats.get("size_only", 0) + 1
             rec, is_new, better = self.registry.observe(
                 d.results[0].hypothesis.class_id or "vegetable", d.id or "unknown", conf,
                 float(point[0]), float(point[1]), float(point[2]), stamp.nanoseconds * 1e-9)
@@ -161,7 +168,7 @@ class RegistryNode(Node):
                 self._save_snapshot(rec.id, stamp.nanoseconds, d)
             if is_new:
                 self.get_logger().info(f"new candidate #{rec.id} {rec.veg_type}/{rec.maturity} at "
-                                       f"({point[0]:.2f}, {point[1]:.2f}, {point[2]:.2f}) on {hit[1].name}")
+                                       f"({point[0]:.2f}, {point[1]:.2f}, {point[2]:.2f}) on the {hit[1]}")
             elif rec.confirmed and rec.obs_count == self.registry.confirm_count:
                 self.get_logger().info(f"confirmed #{rec.id} after {rec.obs_count} observations")
 

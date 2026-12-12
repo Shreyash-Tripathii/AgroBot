@@ -4,7 +4,10 @@
 Input (one of):
   camera mode   source >= 0: a USB camera (/dev/video<source>) opened here (real robot). Also publishes
                 /camera/camera_info from the intrinsics parameters, scaled to the capture size.
-  topic mode    source < 0: subscribe image_topic (sensor_msgs/Image, e.g. Gazebo's /camera/image_raw).
+  topic mode    source < 0: subscribe image_topic: sensor_msgs/Image (e.g. Gazebo's /camera/image_raw), or
+                CompressedImage when it ends in /compressed (e.g. the robot's /camera/image_raw/compressed over the
+                PC link). Compressed frames are only stored by the callback and decoded in the inference thread,
+                so the subscription never blocks and stale frames are skipped, never queued.
 
 The newest frame is processed in a separate thread, so the camera feed never waits for the model.
 
@@ -97,6 +100,7 @@ class DetectorNode(Node):
         self.running = True
         self._next_pub = 0.0
         self.cap = None
+        self.compressed = False
         if isinstance(source, int) and source >= 0:
             self.cap = cv2.VideoCapture(source, cv2.CAP_V4L2)
             if not self.cap.isOpened():
@@ -111,8 +115,12 @@ class DetectorNode(Node):
                     self.get_logger().warning(f"v4l2-ctl failed: {r.stderr.strip()}")
             self.pub_info = self.create_publisher(CameraInfo, "/camera/camera_info", 10)
         else:
-            self.create_subscription(Image, p("image_topic", "/camera/image_raw").value, self._on_image,
-                                     qos_profile_sensor_data)
+            topic = p("image_topic", "/camera/image_raw").value
+            self.compressed = topic.endswith("/compressed")
+            if self.compressed:
+                self.create_subscription(CompressedImage, topic, self._on_compressed, qos_profile_sensor_data)
+            else:
+                self.create_subscription(Image, topic, self._on_image, qos_profile_sensor_data)
         self.infer_thread = threading.Thread(target=self._infer_loop, daemon=True)
         self.infer_thread.start()
         self.get_logger().info(f"vegetable detector up: backend={backend}, "
@@ -126,6 +134,11 @@ class DetectorNode(Node):
         img = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.step // 3, 3)[:, :msg.width]
         bgr = img[:, :, ::-1].copy() if msg.encoding == "rgb8" else img.copy()
         self._new_frame(bgr, msg.header.stamp)
+
+    def _on_compressed(self, msg: CompressedImage) -> None:
+        with self.lock:                  # newest only; decoded by the inference thread
+            self.frame = (msg, msg.header.stamp)
+            self.frame_seq += 1
 
     def _new_frame(self, bgr: np.ndarray, stamp) -> None:
         with self.lock:
@@ -179,6 +192,10 @@ class DetectorNode(Node):
             if self.max_rate > 0:
                 next_run = time.monotonic() + 1.0 / self.max_rate
             bgr, stamp = item
+            if not isinstance(bgr, np.ndarray):           # CompressedImage from the topic
+                bgr = cv2.imdecode(np.frombuffer(bytes(bgr.data), np.uint8), cv2.IMREAD_COLOR)
+                if bgr is None:
+                    continue
             analysis = self.pipeline.analyze_image(bgr, source="camera")
             if self.extra_latency > 0:
                 time.sleep(self.extra_latency)
@@ -188,6 +205,11 @@ class DetectorNode(Node):
                 self.analysis = analysis
             try:
                 self._publish_results(analysis, bgr, stamp)
+                if self.compressed and self.publish_image:    # annotated feed at the inference rate
+                    out = jpeg(annotate_frame(bgr, analysis, config=self.pipeline.config), stamp, self.frame_id,
+                               self.jpeg_quality)
+                    if out:
+                        self.pub_img.publish(out)
             except Exception:             # context torn down by Ctrl-C while this thread was mid-publish
                 if self.running and rclpy.ok():
                     raise

@@ -1,0 +1,10 @@
+# QoS for `ros2 bag record` of a mapping survey (autonomy*.launch.py record:=true).
+# /tf has publishers of both durabilities on this robot (most are volatile, at least one transient-local). Left to
+# itself the recorder copies the durability of the first publisher it discovers; when that one is transient-local
+# every volatile /tf publisher becomes incompatible and NO /tf is recorded (a survey without poses). A volatile,
+# reliable subscription accepts publishers of both kinds.
+/tf:
+  history: keep_last
+  depth: 1000
+  reliability: reliable
+  durability: volatile

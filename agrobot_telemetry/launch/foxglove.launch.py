@@ -66,7 +66,10 @@ def generate_launch_description():
             'use_sim_time': sim, 'sim': sim,
             # default = autonomy.launch.py (DWB + AMCL), emra = autonomy_emra.launch.py (EMRA controller + localizer)
             # change live: ros2 param set /autonomy_manager stack emra
-            'stack': LaunchConfiguration('stack')}],
+            'stack': LaunchConfiguration('stack'),
+            # appended to every autonomy launch, e.g. "record:=true voxel:=true": mapping records the 3D survey
+            # (pushed to the PC when it stops), localization loads that map's voxel layer
+            'extra_args': LaunchConfiguration('autonomy_args')}],
         condition=IfCondition(LaunchConfiguration('autonomy_manager')),
     )
 
@@ -92,6 +95,8 @@ def generate_launch_description():
                               description='Run arm_commander (plan/execute services for the Arm Planner panel)'),
         DeclareLaunchArgument('autonomy_manager', default_value='true',
                               description='Run autonomy_manager (start / stop autonomy.launch.py from Foxglove)'),
+        DeclareLaunchArgument('autonomy_args', default_value='',
+                              description='extra args for every autonomy launch, e.g. "record:=true voxel:=true"'),
         DeclareLaunchArgument('stack', default_value='default',
                               description='default (DWB + AMCL) | emra (EMRA controller + EMRA localizer) for the autonomy buttons'),
         DeclareLaunchArgument('studio', default_value='false',

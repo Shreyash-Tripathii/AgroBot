@@ -28,11 +28,11 @@
     </link>
   </xacro:macro>
 
-  <xacro:macro name="arm_revolute_joint" params="name parent child z axis lower upper velocity effort">
+  <xacro:macro name="arm_revolute_joint" params="name parent child z axis lower upper velocity effort x:=0">
     <joint name="${name}" type="revolute">
       <parent link="${parent}"/>
       <child link="${child}"/>
-      <origin xyz="0 0 ${z}" rpy="0 0 0"/>
+      <origin xyz="${x} 0 ${z}" rpy="0 0 0"/>
       <axis xyz="${axis}"/>
       <limit lower="${lower}" upper="${upper}" velocity="${velocity}" effort="${effort}"/>
     </joint>
@@ -66,7 +66,7 @@
                        size_x="${arm_link_thickness}" size_y="${arm_link_width}"
                        mass="${arm_upper_mass}" color="orange"/>
     <xacro:arm_revolute_joint name="arm_shoulder_pitch_joint" parent="arm_turret_link"
-        child="arm_upper_link" z="${arm_turret_length}" axis="0 1 0"
+        child="arm_upper_link" x="${arm_shoulder_x}" z="${arm_turret_length}" axis="0 1 0"
         lower="${arm_shoulder_lower}" upper="${arm_shoulder_upper}"
         velocity="${arm_shoulder_velocity}" effort="${arm_shoulder_effort}"/>
 

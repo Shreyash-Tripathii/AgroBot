@@ -111,7 +111,7 @@ def check_localization(nav: BasicNavigator, localizer: str, require_detector: bo
                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                        reliability=ReliabilityPolicy.RELIABLE))
     tf = Buffer()
-    TransformListener(tf, nav)
+    listener = TransformListener(tf, nav)
     t0 = time.monotonic()
     while time.monotonic() - t0 < 4.0:            # discovery + the latched mode
         rclpy.spin_once(nav, timeout_sec=0.2)
@@ -141,12 +141,30 @@ def check_localization(nav: BasicNavigator, localizer: str, require_detector: bo
     if require_detector and nav.count_publishers(DETECTIONS) == 0:
         raise MissionError(f"nothing publishes {DETECTIONS}: start the detector on the hardware RPi "
                            "(ros2 launch agrobot_vegetable_scanner detector.launch.py)")
+    listener.unregister()        # only needed for this check: decoding /tf in Python all run costs half an RPi core
     q = tr.rotation
     yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
     mode_txt = f"autonomy_manager mode '{mode[-1]}', " if mode else ""
     nav.get_logger().info(f"localization OK: {mode_txt}{localizer} + bt_navigator active, robot at "
                           f"({tr.translation.x:.2f}, {tr.translation.y:.2f}, {math.degrees(yaw):.0f} deg)")
     return localizer, (tr.translation.x, tr.translation.y, yaw)
+
+
+def check_scanner_stack(nav: BasicNavigator, scanner: str, timeout: float = 20.0) -> None:
+    """Refuse to drive unless the scanner, the registry and moveit_servo are up (a node that died at startup would
+    otherwise leave the robot driving a row with the arm still and nothing recorded)."""
+    need = {scanner.lstrip("/"): "the canopy scanner (arm sweep + IBVS)", "crop_registry": "the crop registry (database)",
+            "servo_node": "moveit_servo (moves the arm)"}
+    t0 = time.monotonic()
+    while True:
+        names = {n.lstrip("/") for n, _ in nav.get_node_names_and_namespaces()}
+        missing = [f"{n}: {what}" for n, what in need.items() if n not in names]
+        if not missing:
+            return
+        if time.monotonic() - t0 > timeout:
+            raise MissionError("not running: " + "; ".join(missing) + ". They probably crashed at startup: read the "
+                               "launch output above (an ImportError, a missing package) and fix it first")
+        rclpy.spin_once(nav, timeout_sec=0.5)
 
 
 def drive(nav: BasicNavigator, goal: PoseStamped, label: str) -> bool:
@@ -210,7 +228,10 @@ def main() -> int:
                 old = get_params(nav, node, list(vals))
                 if set_params(nav, node, vals) and old:
                     restore.append((node, old))
+        check_scanner_stack(nav, scanner)
         scanning = set_params(nav, scanner, {"enabled": True})
+        if not scanning:
+            raise MissionError(f"could not switch on {scanner} (no parameter service or it was rejected)")
         if row_length > 0:
             out = pose(nav, x0 + row_length * math.cos(yaw0), y0 + row_length * math.sin(yaw0), yaw0)
             back = pose(nav, x0, y0, yaw0 + math.pi)
