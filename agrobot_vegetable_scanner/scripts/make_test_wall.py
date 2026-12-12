@@ -2,7 +2,7 @@
 """Write a tiny synthetic voxel map: a 4 cm thick wall 16 cm to the left of the origin (x -0.6..0.3, z 0..0.45 m).
 
   ros2 run agrobot_vegetable_scanner make_test_wall.py /tmp/wall_map
-  ros2 launch agrobot_vegetable_scanner voxel_map_server.launch.py map:=/tmp/wall_map frame:=odom sim:=true
+  ros2 run agrobot_vegetable_scanner voxel_map_server.py --ros-args -p map:=/tmp/wall_map -p frame:=odom -p use_sim_time:=true
 
 Within reach of the arm (it reaches ~0.3 m), so MoveIt must reject arm poses that touch it: see check_moveit_wall.py.
 """

@@ -3,20 +3,27 @@
 <package format="3">
   <name>agrobot_hardware</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Robot hardware: ESP32 / BNO085 / ultrasonic ros2_control interfaces and the chainable controllers (heading hold, fuzzy gain scheduler); ESP32 firmware</description>
   <maintainer email="shreyash5600@gmail.com">shreyash-tripathi</maintainer>
   <license>TODO: License declaration</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <depend>hardware_interface</depend>
-  <depend>pluginlib</depend>
   <depend>rclcpp_lifecycle</depend>
+  <depend>hardware_interface</depend>
+  <depend>controller_interface</depend>
+  <depend>pluginlib</depend>
+  <depend>geometry_msgs</depend>
+  <depend>realtime_tools</depend>
+
+  <!-- ros2_control stack that loads the plugins (controller_manager comes from agrobot_bringup) -->
+  <exec_depend>ros2_control</exec_depend>
+
+  <!-- firmware_ultrasonic/read_ultra.py (pyserial) -->
+  <exec_depend>python3-serial</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
-  <test_depend>ament_lint_auto</test_depend>
-  <test_depend>ament_lint_common</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

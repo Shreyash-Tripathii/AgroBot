@@ -7,22 +7,29 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
-find_package(robot_state_publisher REQUIRED)
-find_package(ros2_control REQUIRED)
-find_package(controller_manager REQUIRED)
-find_package(rclcpp REQUIRED)
-find_package(sensor_msgs REQUIRED)
 
 
 install(DIRECTORY
   launch
   config
+  rviz
   DESTINATION share/${PROJECT_NAME}
 )
+# Foxglove: layouts + extension sources (not the npm build products)
+install(DIRECTORY foxglove/layouts DESTINATION share/${PROJECT_NAME}/foxglove)
+install(DIRECTORY foxglove/extension/src DESTINATION share/${PROJECT_NAME}/foxglove/extension)
+install(FILES foxglove/extension/package.json foxglove/extension/tsconfig.json
+  foxglove/extension/README.md foxglove/extension/CHANGELOG.md foxglove/extension/.gitignore
+  DESTINATION share/${PROJECT_NAME}/foxglove/extension)
 
 # Install Python nodes
 install(PROGRAMS
   scripts/lidar_manager.py
+  scripts/telemetry_monitor.py
+  scripts/generate_layouts.py
+  scripts/arm_commander.py
+  scripts/autonomy_manager.py
+  scripts/spin_test.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

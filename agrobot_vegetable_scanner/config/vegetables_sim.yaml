@@ -1,6 +1,6 @@
 # Simulation profile for the OpenCV colour detector (backend: opencv). Same as the 'capsicum' profile in
 # vegetables.yaml without the green bands: in the sim world every leaf is green, so green cannot mean 'capsicum'.
-# The sim capsicums are red / orange / yellow (see worlds/ground_truth.yaml).
+# The sim capsicums are red / orange / yellow (see agrobot_gazebo/worlds/ground_truth.yaml).
 default_vegetable: capsicum
 vegetables:
   capsicum:

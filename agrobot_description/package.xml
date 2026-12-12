@@ -3,17 +3,36 @@
 <package format="3">
   <name>agrobot_description</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Robot model (URDF/xacro, meshes) and the MoveIt 2 configuration of the 3-DOF camera arm (planning only: hardware, robot_state_publisher and controllers come from agrobot_bringup / agrobot_gazebo)</description>
   <maintainer email="shreyash5600@gmail.com">shreyash-tripathi</maintainer>
   <license>TODO: License declaration</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>urdf</depend>
-  <depend>xacro</depend>
+  <!-- model -->
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>urdf</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>agrobot_hardware</exec_depend>
 
-  <test_depend>ament_lint_auto</test_depend>
-  <test_depend>ament_lint_common</test_depend>
+  <!-- MoveIt for the arm (move_group, IK, planners, controller manager) -->
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>moveit_kinematics</exec_depend>
+  <exec_depend>pick_ik</exec_depend>
+  <exec_depend>moveit_planners_ompl</exec_depend>
+  <exec_depend>pilz_industrial_motion_planner</exec_depend>
+  <exec_depend>moveit_simple_controller_manager</exec_depend>
+  <exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+
+  <!-- operator PCs only (RViz displays of MoveIt, Setup Assistant): skipped when AGROBOT_ROLE=rpi -->
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">moveit_ros_visualization</exec_depend>
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">moveit_setup_assistant</exec_depend>
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">rviz2</exec_depend>
+
+  <!-- simulation only (xacro plugin of the Gazebo hardware block) -->
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">gz_ros2_control</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

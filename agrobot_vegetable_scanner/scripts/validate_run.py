@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the crop registry database with the simulation ground truth.
 
-  python3 validate_run.py --db ~/agrobot_crop_registry/sim/crop_registry.db [--gt worlds/ground_truth.yaml]
+  python3 validate_run.py --db <workspace>/data/crop_registry/sim/crop_registry.db [--gt <agrobot_gazebo>/worlds/ground_truth.yaml]
                           [--match-radius 0.15] [--json report.json]
 
 Confirmed registry entries are matched one-to-one to ground-truth vegetables (closest pairs first, within
@@ -22,13 +22,15 @@ import sys
 
 import yaml
 
+from agrobot_navigation.paths import data_dir as ws_data
+
 
 def default_gt() -> str:
     try:
         from ament_index_python.packages import get_package_share_directory
-        return os.path.join(get_package_share_directory("agrobot_vegetable_scanner"), "worlds", "ground_truth.yaml")
+        return os.path.join(get_package_share_directory("agrobot_gazebo"), "worlds", "ground_truth.yaml")
     except Exception:
-        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "worlds", "ground_truth.yaml")
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agrobot_gazebo", "worlds", "ground_truth.yaml")
 
 
 def evaluate(db_path: str, gt_path: str, match_radius: float) -> dict:
@@ -109,7 +111,7 @@ def print_report(r: dict) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--db", default=os.path.expanduser("~/agrobot_crop_registry/sim/crop_registry.db"))
+    ap.add_argument("--db", default=ws_data("crop_registry", "sim", "crop_registry.db"))
     ap.add_argument("--gt", default=default_gt())
     ap.add_argument("--match-radius", type=float, default=0.15)
     ap.add_argument("--json", default="")

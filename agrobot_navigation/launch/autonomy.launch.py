@@ -5,9 +5,15 @@ autonomy.launch.py
 Unified master launch file for agrobot_navigation:
   - mode:=mapping       (SLAM Toolbox + auto-save on Ctrl+C)
   - explore:=true       (SLAM Toolbox + Nav2 + Frontier Explorer + auto-save & exit)
-  - mode:=localization  (Map Server + AMCL + global_localizer spin + Nav2)
-  - global_localize:=false (localization mode without the global_localizer; pose via /initialpose)
-  - controller:=dwb|emra  (local controller; emra = agrobot_emra_controller, needs the package built)
+  - mode:=localization  (Map Server + localizer + Nav2; the localizer depends on the stack)
+  - stack:=default|emra
+        default: AMCL + global_localizer spin, DWB (controller:=emra swaps in the EMRA controller),
+                 parameters config/nav2_params.yaml
+        emra:    EMRA localizer (no AMCL, no mandatory spin) + EMRA controller + EMRA smoother (every global plan is
+                 smoothed: behavior_trees/navigate_to_pose_emra.xml), ALL parameters in config/nav2_params_emra.yaml.
+                 `autonomy_emra.launch.py` is this file with stack:=emra as the default.
+  - global_localize:=false (default stack, localization mode without the global_localizer; pose via /initialpose)
+  - controller:=dwb|emra  (local controller; empty = the stack's own: dwb / emra)
   - voxel_map:=<dir>    (localization: 3D voxel map -> costmap obstacles + MoveIt planning scene, agrobot_vegetable_scanner)
   - sim:=true           (Gazebo: use_sim_time, maps in maps/sim/, faster limits from sim_speed_overrides.yaml).
                          Combine with any mode:
@@ -15,7 +21,6 @@ Unified master launch file for agrobot_navigation:
 """
 
 import os
-import glob
 import shutil
 import subprocess
 from datetime import datetime
@@ -38,48 +43,15 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-
-def resolve_maps_directory(pkg_name: str = 'agrobot_navigation') -> str:
-    share_dir = get_package_share_directory(pkg_name)
-    ws_root = os.path.abspath(os.path.join(share_dir, '..', '..', '..', '..'))
-    src_candidates = [p for p in glob.glob(os.path.join(ws_root, 'src', '**', pkg_name), recursive=True)
-                      if 'backup' not in p.lower()]
-    if src_candidates:
-        maps_dir = os.path.join(min(src_candidates, key=len), 'maps')
-    else:
-        maps_dir = os.path.join(share_dir, 'maps')
-
-    os.makedirs(maps_dir, exist_ok=True)
-    return maps_dir
+from agrobot_navigation.maps import resolve_latest_map_yaml, resolve_maps_directory
 
 
-def resolve_latest_map_yaml(maps_dir: str, requested_name: str) -> str:
-    if requested_name:
-        base = requested_name[:-5] if requested_name.endswith('.yaml') else requested_name
-        candidate = base if os.path.isabs(base) else os.path.join(maps_dir, base)
-        return candidate + '.yaml'
-
-    pointer_file = os.path.join(maps_dir, 'latest_map.txt')
-    if os.path.isfile(pointer_file):
-        with open(pointer_file, 'r', encoding='utf-8') as f:
-            last_name = f.read().strip()
-        if last_name:
-            candidate = os.path.join(maps_dir, last_name + '.yaml')
-            if os.path.isfile(candidate):
-                return candidate
-
-    yaml_files = glob.glob(os.path.join(maps_dir, '*.yaml'))
-    if not yaml_files:
-        raise RuntimeError(
-            f"No maps found in '{maps_dir}' and no map_name was provided! "
-            f"Run with mode:=mapping or explore:=true first."
-        )
-    return max(yaml_files, key=os.path.getmtime)
-
-
-def build_nav2_core_nodes(param_files: list, use_sim_time: bool, include_waypoint_follower: bool = True):
+def build_nav2_core_nodes(param_files: list, use_sim_time: bool, include_waypoint_follower: bool = True,
+                          bt_xml: str = ''):
     """Helper to avoid repeating Nav2 server declarations across modes."""
     bt_params = {'use_sim_time': use_sim_time}
+    if bt_xml:
+        bt_params['default_nav_to_pose_bt_xml'] = bt_xml
     nodes = [
         Node(
             package='nav2_controller',
@@ -188,13 +160,28 @@ def launch_setup(context, *args, **kwargs):
     if explore:
         mode = 'mapping'
 
-    nav2_params_path = os.path.join(share_dir, 'config', 'nav2_params.yaml')
-    # Nav2 parameter files (later wins): stock, EMRA controller, then the faster simulation limits
-    controller = LaunchConfiguration('controller').perform(context).strip().lower()
+    stack = LaunchConfiguration('stack').perform(context).strip().lower()
+    if stack not in ('default', 'emra'):
+        raise RuntimeError(f"stack:='{stack}' invalid; use default or emra")
+    emra_stack = stack == 'emra'
+    controller = LaunchConfiguration('controller').perform(context).strip().lower() or ('emra' if emra_stack else 'dwb')
     if controller not in ('dwb', 'emra'):
         raise RuntimeError(f"controller:='{controller}' invalid; use dwb or emra")
+    if emra_stack and controller != 'emra':
+        raise RuntimeError(f"controller:='{controller}': the EMRA stack always uses the EMRA controller "
+                           "(use stack:=default for DWB)")
+    if emra_stack:
+        # ONE parameter file for the whole EMRA stack: Nav2 + EMRA controller + EMRA smoother + EMRA localizer
+        nav2_params_path = os.path.join(share_dir, 'config', 'nav2_params_emra.yaml')
+        # EMRA stack BT: Nav2's default navigate-to-pose tree + SmoothPath (EMRA smoother) after every replan
+        bt_xml = os.path.join(share_dir, 'behavior_trees', 'navigate_to_pose_emra.xml')
+    else:
+        nav2_params_path = os.path.join(share_dir, 'config', 'nav2_params.yaml')
+        bt_xml = ''
+    # Nav2 parameter files (later wins): the stack's file, [default stack + controller:=emra: the EMRA controller's
+    # parameters], then the faster simulation limits
     nav2_files = [nav2_params_path]
-    if controller == 'emra':
+    if controller == 'emra' and not emra_stack:
         # the EMRA controller's parameters live in the EMRA stack's file: take only controller_server.FollowPath
         import yaml
         with open(os.path.join(share_dir, 'config', 'nav2_params_emra.yaml')) as fh:
@@ -267,7 +254,7 @@ def launch_setup(context, *args, **kwargs):
                 shutil.copy(p, os.path.join(sdir, 'params'))
             with open(os.path.join(sdir, 'survey_info.yaml'), 'w', encoding='utf-8') as fh:
                 fh.write(f"map: {clean_name}\nstarted: {datetime.now().isoformat(timespec='seconds')}\n"
-                         f"sim: {sim}\nloop_closure: {loop_closure}\nlaunch: {os.path.basename(__file__)}\n")
+                         f"sim: {sim}\nloop_closure: {loop_closure}\nlaunch: {os.path.basename(__file__)} stack:={stack}\n")
             actions.append(LogInfo(msg=f"[Autonomy] RECORDING survey bag to {sdir}/bag"))
             # when mapping stops: push map + survey to the PC (survey_push.sh waits for the saved map and the closed
             # bag; it runs in its own session, so Ctrl-C / the shutdown does not stop it)
@@ -322,7 +309,7 @@ def launch_setup(context, *args, **kwargs):
 
         if explore:
             actions.extend(
-                build_nav2_core_nodes(nav2_files, use_sim_time, include_waypoint_follower=False)
+                build_nav2_core_nodes(nav2_files, use_sim_time, include_waypoint_follower=False, bt_xml=bt_xml)
             )
 
             explorer_node = Node(
@@ -359,16 +346,25 @@ def launch_setup(context, *args, **kwargs):
             raise RuntimeError(f"Map file not found: {map_yaml_path}")
 
         actions.append(
-            LogInfo(msg=f"[Autonomy] Starting LOCALIZATION mode using map: {map_yaml_path}")
+            LogInfo(msg="[Autonomy] Starting LOCALIZATION mode" + (" (EMRA localizer, no AMCL)" if emra_stack else "")
+                        + f" using map: {map_yaml_path}")
         )
 
-        # optional fixed initial pose "x,y,yaw" (simulation trials); empty = the pose comes from global_localizer
-        amcl_initial = []
+        # optional fixed initial pose "x,y,yaw" (simulation trials); empty = default stack: the pose comes from
+        # global_localizer, EMRA stack: global search from the first scan
+        initial = []
         init_str = LaunchConfiguration('initial_pose').perform(context).strip()
         if init_str:
             ix, iy, iyaw = [float(v) for v in init_str.split(',')]
-            amcl_initial = [{'set_initial_pose': True, 'initial_pose.x': ix, 'initial_pose.y': iy,
-                             'initial_pose.z': 0.0, 'initial_pose.yaw': iyaw}]
+            initial = [{'set_initial_pose': True, 'initial_pose.x': ix, 'initial_pose.y': iy, 'initial_pose.yaw': iyaw}]
+            if not emra_stack:
+                initial[0]['initial_pose.z'] = 0.0
+        if emra_stack:
+            localizer = Node(package=pkg_name, executable='emra_localizer', name='emra_localizer', output='screen',
+                             parameters=[nav2_params_path, {'use_sim_time': use_sim_time}] + initial)
+        else:
+            localizer = Node(package='nav2_amcl', executable='amcl', name='amcl', output='screen',
+                             parameters=[nav2_params_path, {'use_sim_time': use_sim_time}] + initial)
 
         localization_nodes = [
             Node(
@@ -381,13 +377,7 @@ def launch_setup(context, *args, **kwargs):
                     {'use_sim_time': use_sim_time, 'yaml_filename': map_yaml_path},
                 ],
             ),
-            Node(
-                package='nav2_amcl',
-                executable='amcl',
-                name='amcl',
-                output='screen',
-                parameters=[nav2_params_path, {'use_sim_time': use_sim_time}] + amcl_initial,
-            ),
+            localizer,
             Node(
                 package='nav2_lifecycle_manager',
                 executable='lifecycle_manager',
@@ -396,7 +386,7 @@ def launch_setup(context, *args, **kwargs):
                 parameters=[{
                     'use_sim_time': use_sim_time,
                     'autostart': True,
-                    'node_names': ['map_server', 'amcl'],
+                    'node_names': ['map_server', 'emra_localizer' if emra_stack else 'amcl'],
                 }],
             ),
         ]
@@ -442,8 +432,9 @@ def launch_setup(context, *args, **kwargs):
                                 parameters=[{'map': voxel_map, 'use_sim_time': use_sim_time}]))
 
         actions.extend(localization_nodes)
-        actions.extend(build_nav2_core_nodes(nav2_files, use_sim_time))
-        if LaunchConfiguration('global_localize').perform(context).strip().lower() in ('true', '1', 'yes'):
+        actions.extend(build_nav2_core_nodes(nav2_files, use_sim_time, bt_xml=bt_xml))
+        if not emra_stack and LaunchConfiguration('global_localize').perform(context).strip().lower() in (
+                'true', '1', 'yes'):
             actions.append(TimerAction(period=3.0, actions=[global_localizer_node]))
 
     else:
@@ -454,8 +445,14 @@ def launch_setup(context, *args, **kwargs):
     return actions
 
 
-def generate_launch_description():
+def generate_launch_description(default_stack='default'):
     return LaunchDescription([
+        DeclareLaunchArgument(
+            'stack',
+            default_value=default_stack,
+            description="'default' = AMCL + global_localizer + DWB (nav2_params.yaml); 'emra' = EMRA localizer + "
+                        "EMRA controller + EMRA smoother (nav2_params_emra.yaml)",
+        ),
         DeclareLaunchArgument(
             'mode',
             default_value='localization',
@@ -481,19 +478,20 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'global_localize',
             default_value='true',
-            description='localization mode: run global_localizer (spin + scatter). false = AMCL waits for '
-                        '/initialpose (used by the simulation trial scripts)',
+            description='localization mode, default stack: run global_localizer (spin + scatter). false = AMCL waits '
+                        'for /initialpose (used by the simulation trial scripts). Ignored by the EMRA stack',
         ),
         DeclareLaunchArgument(
             'initial_pose',
             default_value='',
-            description="localization mode: fixed AMCL initial pose 'x,y,yaw' (use with global_localize:=false)",
+            description="localization mode: fixed start pose 'x,y,yaw' (default stack: AMCL initial pose, use with "
+                        "global_localize:=false; EMRA stack: skips the global search)",
         ),
         DeclareLaunchArgument(
             'controller',
-            default_value='dwb',
-            description="Nav2 local controller: 'dwb' (default) or 'emra' (agrobot_emra_controller; its "
-                        "parameters are read from config/nav2_params_emra.yaml)",
+            default_value='',
+            description="Nav2 local controller: 'dwb' or 'emra' (EMRA plugin of this package; its parameters are read "
+                        "from config/nav2_params_emra.yaml); empty = the stack's own (default: dwb, emra: emra)",
         ),
         DeclareLaunchArgument(
             'sim',

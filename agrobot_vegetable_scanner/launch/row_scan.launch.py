@@ -7,7 +7,7 @@ to move otherwise), the hardware stack with move_group / arm_controller, and the
 RPi (it owns the USB camera):  ros2 launch agrobot_vegetable_scanner detector.launch.py
 
 Starts moveit_servo + canopy_scanner (disabled until the checks pass) + crop_registry (database in data_dir, default
-~/agrobot_crop_registry/row_<time>/crop_registry.db) and row_scan_mission.py, which drives row_length metres straight
+<workspace>/data/crop_registry/row_<time>/crop_registry.db) and row_scan_mission.py, which drives row_length metres straight
 ahead of where the robot stands, turns round and drives back while the scanner sweeps / centres / peeks, prints how
 many vegetables it registered and exits; everything this launch started stops with it.
 Arguments: row_length (m, required), scan_side, data_dir, speed (m/s, 0 = Nav2's own limit; the scanner caps it to
@@ -54,8 +54,8 @@ def launch_setup(context, *args, **kwargs):
                         "map the field with mapping record:=true and run process_survey.py on the PC,",
                         "or pass voxel_map:=<dir>  (legacy: voxel_map:=none row_planes:=<yaml>)"])
             raise RuntimeError("no voxel map: the row scan needs one to locate the vegetables")
-    data_dir = os.path.expanduser(arg("data_dir") or
-                                  os.path.join("~/agrobot_crop_registry", "row_" + time.strftime("%Y%m%d_%H%M%S")))
+    from agrobot_navigation.paths import data_dir as ws_data
+    data_dir = os.path.expanduser(arg("data_dir") or ws_data("crop_registry", "row_" + time.strftime("%Y%m%d_%H%M%S")))
     os.makedirs(data_dir, exist_ok=True)
     stack = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(PKG, "launch", "scanner.launch.py")),

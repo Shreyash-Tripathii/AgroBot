@@ -31,15 +31,18 @@ echo "$UNIT" > "/etc/systemd/system/$SVC.service"
 if [ ! -f /etc/default/agrobot ]; then cat > /etc/default/agrobot <<EOT
 # Settings for the agrobot-* services and agrobot_ctl.sh (restart the service after editing).
 AGROBOT_WS=$WS
-# ROS_DOMAIN_ID=0
-# RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-# CYCLONEDDS_URI=file:///home/$RUN_USER/cyclonedds.xml
+# The same on every machine of the robot (make ~/cyclonedds.xml with service/setup_dds.sh first):
+ROS_DOMAIN_ID=0
+RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+CYCLONEDDS_URI=file:///home/$RUN_USER/cyclonedds.xml
+# PC that receives the 3D surveys (survey_push.sh needs this RPi's ssh key on it), e.g. AGROBOT_PC=user@pc.local
+# AGROBOT_PC=
 # Extra hardware.launch.py arguments (hardware RPi), e.g. "use_arm:=false mock_imu:=true"
 HARDWARE_ARGS=""
 # Extra telemetry.launch.py arguments (2nd RPi), e.g. "stack:=emra filter_arm:=false"
 TELEMETRY_ARGS=""
 EOT
-echo "created /etc/default/agrobot: set ROS_DOMAIN_ID / CYCLONEDDS_URI there to match the rest of the robot"; fi
+echo "created /etc/default/agrobot: check ROS_DOMAIN_ID / CYCLONEDDS_URI there and set AGROBOT_PC"; fi
 echo "$SUDOERS" > "/etc/sudoers.d/$SVC"; chmod 440 "/etc/sudoers.d/$SVC"
 visudo -cf "/etc/sudoers.d/$SVC" >/dev/null || { rm -f "/etc/sudoers.d/$SVC"; echo "sudoers check failed"; exit 1; }
 for g in dialout i2c gpio; do getent group $g >/dev/null && usermod -aG $g "$RUN_USER" || true; done

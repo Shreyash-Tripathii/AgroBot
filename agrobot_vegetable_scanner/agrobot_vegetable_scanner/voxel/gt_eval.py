@@ -1,4 +1,4 @@
-"""Score a voxel map against the simulation's ground-truth solids (worlds/gt_geometry.yaml).
+"""Score a voxel map against the simulation's ground-truth solids (agrobot_gazebo/worlds/gt_geometry.yaml).
 
 Ground truth is sampled as surface points (box faces, cylinder sides and caps, ellipsoid surfaces) with outward
 normals. Metrics:

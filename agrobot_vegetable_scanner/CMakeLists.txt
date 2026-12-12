@@ -18,7 +18,6 @@ install(PROGRAMS
   scripts/crop_registry_node.py
   scripts/row_scan_mission.py
   scripts/validate_run.py
-  scripts/generate_row_world.py
   scripts/prepare_dataset.py
   scripts/export_for_rpi.py
   # 3D voxel map (was agrobot_voxel_mapping)
@@ -30,7 +29,7 @@ install(PROGRAMS
   scripts/make_test_wall.py
   DESTINATION lib/${PROJECT_NAME}
 )
-install(DIRECTORY config launch worlds models foxglove weights DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)

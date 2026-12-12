@@ -63,4 +63,4 @@ crop_registry:
     merge_radius: 0.12
     confirm_count: 3
     latency_s: 0.25               # s a detection waits before localisation (TF catches up)
-    data_dir: ~/agrobot_crop_registry
+    # data_dir (registry database + snapshots): default <workspace>/data/crop_registry; the launch files set it per run

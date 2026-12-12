@@ -207,8 +207,9 @@ def main() -> int:
     row_length = float(p("row_length", 0.0).value)
     speed = float(p("speed", 0.0).value)
     start_x, end_x, lane_y = p("start_x", 0.3).value, p("end_x", 5.9).value, p("lane_y", 0.0).value
-    db = os.path.expanduser(p("db", "~/agrobot_crop_registry/sim/crop_registry.db").value)
-    report = os.path.expanduser(p("report", "~/agrobot_crop_registry/sim/validation_report.json").value)
+    from agrobot_navigation.paths import data_dir as ws_data
+    db = os.path.expanduser(p("db", ws_data("crop_registry", "sim", "crop_registry.db")).value)
+    report = os.path.expanduser(p("report", ws_data("crop_registry", "sim", "validation_report.json")).value)
     validate = p("validate", True).value
     scanner = p("scanner_node", "/canopy_scanner").value
     log = nav.get_logger()

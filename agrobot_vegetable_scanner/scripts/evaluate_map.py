@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Score a voxel map against the simulation ground truth.
 
-  ros2 run agrobot_vegetable_scanner evaluate_map.py <map dir or voxels.npz> [--gt .../worlds/gt_geometry.yaml]
+  ros2 run agrobot_vegetable_scanner evaluate_map.py <map dir or voxels.npz> [--gt <agrobot_gazebo>/worlds/gt_geometry.yaml]
 """
 import argparse
 import json
@@ -16,9 +16,9 @@ from agrobot_vegetable_scanner.voxel.voxel_grid import load_map
 def default_gt() -> str:
     try:
         from ament_index_python.packages import get_package_share_directory
-        return os.path.join(get_package_share_directory("agrobot_vegetable_scanner"), "worlds", "gt_geometry.yaml")
+        return os.path.join(get_package_share_directory("agrobot_gazebo"), "worlds", "gt_geometry.yaml")
     except Exception:
-        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agrobot_vegetable_scanner",
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agrobot_gazebo",
                             "worlds", "gt_geometry.yaml")
 
 

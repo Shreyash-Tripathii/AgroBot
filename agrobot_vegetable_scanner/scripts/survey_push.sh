@@ -8,14 +8,14 @@
 # saved and the bag is closed (max 120 s), then rsyncs, and deletes the robot's recording once that succeeded.
 # Settings (env, or /etc/default/agrobot):
 #   AGROBOT_PC=user@pc-address    (local = copy on this machine: simulation tests; unset = do nothing)
-#   AGROBOT_PC_SURVEYS=ros2_ws/surveys   (on the PC, relative to its home)
+#   AGROBOT_PC_SURVEYS=ros2_ws/data/surveys   (on the PC, relative to its home: <workspace>/data/surveys)
 # Log: <maps_dir>/<name>_3d/push.log. Needs this RPi's ssh key on the PC (ssh-copy-id) and sshd running there.
 set -u
 MAPS=$1
 NAME=$2
 [ -z "${AGROBOT_PC:-}" ] && [ -f /etc/default/agrobot ] && . /etc/default/agrobot
 PC=${AGROBOT_PC:-}
-DEST=${AGROBOT_PC_SURVEYS:-ros2_ws/surveys}
+DEST=${AGROBOT_PC_SURVEYS:-ros2_ws/data/surveys}
 SV="$MAPS/${NAME}_3d"
 mkdir -p "$SV"
 exec >>"$SV/push.log" 2>&1

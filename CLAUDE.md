@@ -1,5 +1,7 @@
 # AgroBot — workspace guide
 
+(Human-readable docs: `README.md` at the repo root, `SETUP.md` = install everything from scratch (rosdep, DDS files, services, gotchas), and one `README.md` per package, each listing every file of the package. Generated data goes to `<ws>/data/` via `agrobot_navigation/paths.py`, never to $HOME.)
+
 Skid-steer agricultural robot, **ROS 2 Jazzy**, split over two Raspberry Pis. This repo is `~/ros2_ws/src/AgroBot`
 (on the PC and on both RPis; the RPis build their own copy).
 
@@ -24,17 +26,12 @@ Skid-steer agricultural robot, **ROS 2 Jazzy**, split over two Raspberry Pis. Th
 
 | Package | What it is |
 |---|---|
-| `agrobot_bringup` | launch files (`hardware`, `telemetry`, `laser`, `teleop`, `display`, `mapviz_display`), `lidar_manager.py`, EKF / controller / laser-filter configs, and `service/` (systemd install + control scripts) |
-| `agrobot_hardware` | ros2_control hardware interface (ESP32 serial) and `firmware/` (PlatformIO, ESP32) |
-| `agrobot_controllers` | custom ros2_control controllers (base controller, fuzzy gain scheduler, yaw heading controller) |
-| `agrobot_description` | URDF/xacro (`agrobot.urdf.xacro`, arm, gazebo, ros2_control), meshes, rviz |
-| `agrobot_moveit_config` | MoveIt 2 config for the arm (`moveit.launch.py` starts `move_group`) |
-| `agrobot_navigation` | `autonomy.launch.py` (SLAM / localization + Nav2), `frontier_explorer.py`, `global_localizer.py`, `map_autosaver.py`, `config/` (`nav2_params.yaml` = default DWB + AMCL stack, `nav2_params_emra.yaml` = EMRA stack: Nav2 + EMRA controller + smoother + localizer in one file, SLAM, `sim_speed_overrides.yaml`), `maps/` |
-| `agrobot_emra_localization` | EMRA localizer that replaces AMCL + the localization spin (global pose from one scan, scan-matching tracking with an odometry prior); used by `autonomy_emra.launch.py` |
-| `agrobot_emra_controller` | optional Nav2 *local controller* plugin (Enhanced Mud Ring Algorithm trajectory optimiser, 20 Hz); enabled with `controller:=emra`; includes the task scripts `scripts/tasks/t0..t5` (sim / HIL / real trials) |
-| `agrobot_telemetry` | Foxglove: `foxglove.launch.py`, `telemetry_monitor.py`, `arm_commander.py`, `autonomy_manager.py`, layout generator, RViz config |
-| `agrobot_gazebo` | Gazebo Harmonic sim of the same ros2_control stack (`sim.launch.py`, worlds, `generate_field_world.py`) |
-| `agrobot_vegetable_scanner` | crop scanner + 3D voxel map (the former `agrobot_voxel_mapping` is merged in: `agrobot_vegetable_scanner/voxel/`). `veg_maturity` detector (runs on the PC over the PC link), `camera_node` (arm webcam, hardware RPi), `canopy_scanner` (sweep + IBVS via moveit_servo), `crop_registry` (locates fruit by ray-casting into the voxel map, SQLite), `row_scan.launch.py`, survey round trip (`survey_push.sh` robot -> PC, `process_survey.py` PC -> robot), `build_voxel_map.py` / `evaluate_map.py` / `voxel_map_server.py`, sim worlds `agricultural_row`, `row_deep`, `row_wavy` with ground truth; see its README (the 3D map build, calibration and survey round trip are in the `agrobot_navigation` README) |
+| `agrobot_bringup` | launch files (`hardware`, `telemetry`, `laser`, `pc_link`, `teleop`, `foxglove`, `rviz`), `lidar_manager.py`, EKF / controller / laser-filter configs, `service/` (systemd install + control scripts), and the operator tools (the former `agrobot_telemetry`): Foxglove bridge + `foxglove/layouts` + Arm Planner extension, `telemetry_monitor.py`, `arm_commander.py`, `autonomy_manager.py`, layout generator, RViz config; see `docs/telemetry.md` |
+| `agrobot_hardware` | ros2_control plugins: ESP32 serial, BNO085 IMU, ultrasonics (`firmware/`, `firmware_ultrasonic/`: PlatformIO) and the chainable controllers (the former `agrobot_controllers`): yaw heading hold + fuzzy gain scheduler, plugin names `agrobot_hardware/YawHeadingController`, `agrobot_hardware/FuzzyGainScheduler` |
+| `agrobot_description` | URDF/xacro (`agrobot.urdf.xacro`, arm, gazebo, ros2_control), meshes, and the MoveIt 2 config for the arm (the former `agrobot_moveit_config`: `config/`, `moveit.launch.py` starts `move_group`; `docs/moveit.md`) |
+| `agrobot_navigation` | `autonomy.launch.py` (SLAM / localization + Nav2; `stack:=default|emra`, `autonomy_emra.launch.py` = `stack:=emra`), `frontier_explorer.py`, `global_localizer.py`, `map_autosaver.py`, `agrobot_navigation/maps.py`, `config/` (`nav2_params.yaml` = default DWB + AMCL stack, `nav2_params_emra.yaml` = EMRA stack: Nav2 + EMRA controller + smoother + localizer in one file, SLAM, `sim_speed_overrides.yaml`), `maps/`, and the EMRA C++ parts (the former `agrobot_emra_*` packages, `src/emra_controller`, `src/emra_localization`, `src/emra_smoother`: Nav2 *local controller* plugin (Enhanced Mud Ring Algorithm trajectory optimiser, 20 Hz, `controller:=emra`), the localizer that replaces AMCL + the localization spin, the path smoother); `scripts/emra/` = trial runners and the task scripts `tasks/t0..t8` (sim / HIL / real trials), `docs/emra_*.md`; the 3D voxel map instructions are in its README |
+| `agrobot_gazebo` | Gazebo Harmonic sim of the same ros2_control stack (`sim.launch.py`), all worlds (`agro_field`, `agro_maze`, `empty_test` and the crop rows `agricultural_row`, `row_deep`, `row_wavy` with ground truth), models, `generate_field_world.py`, `generate_map_world.py`, `generate_maze_world.py`, `generate_row_world.py` |
+| `agrobot_vegetable_scanner` | crop scanner + 3D voxel map (the former `agrobot_voxel_mapping` is merged in: `agrobot_vegetable_scanner/voxel/`). `veg_maturity` detector (runs on the PC over the PC link), `camera_node` (arm webcam, hardware RPi), `canopy_scanner` (sweep + IBVS via moveit_servo), `crop_registry` (locates fruit by ray-casting into the voxel map, SQLite), `row_scan.launch.py`, survey round trip (`survey_push.sh` robot -> PC, `process_survey.py` PC -> robot), `build_voxel_map.py` / `evaluate_map.py` / `voxel_map_server.py`, see its README (the 3D map build, calibration and survey round trip are in the `agrobot_navigation` README) |
 
 ## What runs on each RPi (systemd services)
 
@@ -60,7 +57,7 @@ service — no rebuild needed.
 - MoveIt `move_group` and `arm_commander` (Foxglove Arm Planner plan/execute services)
 - the arm USB webcam (`camera_node.py` → `/camera/image_raw/compressed` + `/camera/camera_info`, cores 2-3) and the
   **PC link** (`pc_link.launch.py`: `domain_bridge` → only the camera goes to the PC's ROS domain `pc_domain` (77),
-  only the detections come back; DDS template `config/cyclonedds_pc_link.xml`)
+  only the detections come back; DDS templates `config/dds/`, written by `service/setup_dds.sh`)
 - launch args (put in `HARDWARE_ARGS`, e.g. `"use_arm:=false mock_imu:=true"`): `use_arm`, `use_imu`, `mock_imu`,
   `moveit`, `arm_commander`, `use_ekf`, `ekf_params`, `i2c_bus`, `esp32_port`, `port_timeout`, `camera`,
   `camera_device`, `camera_fps`, `camera_calibration`, `pc_link`, `pc_domain`
@@ -74,7 +71,7 @@ service — no rebuild needed.
 - launch args via `TELEMETRY_ARGS`: `lidar`, `port`, `address`, `arm_commander`, `monitor`, `stack`,
   `autonomy_args` (default `record:=true voxel:=true`: Foxglove mapping records the 3D survey and pushes it to the PC,
   localization loads its voxel map), `filter_arm`, …
-- survey push to the PC: `AGROBOT_PC=user@pc` and `AGROBOT_PC_SURVEYS` (default `ros2_ws/surveys`) in
+- survey push to the PC: `AGROBOT_PC=user@pc` and `AGROBOT_PC_SURVEYS` (default `ros2_ws/data/surveys`) in
   `/etc/default/agrobot`; needs this RPi's ssh key on the PC and sshd there
 
 ## Controlling the services from the PC
@@ -90,7 +87,7 @@ cd ~/ros2_ws/src/AgroBot/agrobot_bringup/service
 ## Foxglove (the operator UI)
 
 - Foxglove Studio → **Foxglove WebSocket** → `ws://<telemetry-rpi-ip>:8765`.
-- Layouts are in `agrobot_telemetry/foxglove/layouts/`, generated by `agrobot_telemetry/scripts/generate_layouts.py`
+- Layouts are in `agrobot_bringup/foxglove/layouts/`, generated by `agrobot_bringup/scripts/generate_layouts.py`
   (re-import the JSON in Foxglove after regenerating; don't hand-edit it).
 - Buttons call services: `/autonomy_manager/{start_explore,start_mapping,start_localization,stop}`
   (Trigger), `/lidar_manager/{start,restart,stop}`, `/arm_commander/plan` and execute.
@@ -127,10 +124,10 @@ the polygon's half-diagonal).
 ## Simulation (on the PC)
 
 ```bash
-ros2 launch agrobot_gazebo sim.launch.py [gui:=false] [world:=agro_field|empty_test] [x:= y:= yaw:=] [moveit:=false]
+ros2 launch agrobot_gazebo sim.launch.py [gui:=false] [world:=agro_field|agro_maze|empty_test|agricultural_row|row_deep|row_wavy] [x:= y:= yaw:=] [moveit:=false]
 ros2 launch agrobot_navigation autonomy.launch.py mode:=mapping sim:=true      # or any other mode
-ros2 launch agrobot_telemetry foxglove.launch.py sim:=true studio:=true        # Foxglove bridge (+ Studio)
-ros2 launch agrobot_telemetry telemetry.launch.py sim:=true                    # RViz window
+ros2 launch agrobot_bringup foxglove.launch.py sim:=true studio:=true          # Foxglove bridge (+ Studio)
+ros2 launch agrobot_bringup rviz.launch.py sim:=true                           # RViz window
 ros2 run teleop_twist_keyboard teleop_twist_keyboard                           # drive via /cmd_vel
 ```
 `agrobot_gazebo/scripts/generate_field_world.py` builds the crop-field world.
@@ -155,7 +152,7 @@ Python scripts and config need a rebuild.
 
 - `agrobot_bringup/launch/teleop.launch.py joy:=true|false` — DualShock4 (`joy` + `teleop_twist_joy`) or keyboard.
 - `agrobot_vegetable_scanner/launch/row_scan.launch.py row_length:=<m>` — one-command row scan on the telemetry RPi (Nav2 in localization with the voxel map, detector running on the PC: `ROS_DOMAIN_ID=77 ros2 launch agrobot_vegetable_scanner detector.launch.py image_topic:=/camera/image_raw/compressed`): checks the mode, drives the row and back with the scanner on, locates fruit in the voxel map, prints the vegetable count, exits.
-- `agrobot_emra_controller/scripts/tasks/` — runbook scripts for benchmarks and sim / HIL / real trials of the EMRA controller (see its README).
+- `agrobot_navigation/scripts/emra/tasks/` — runbook scripts for benchmarks and sim / HIL / real trials of the EMRA controller (see `agrobot_navigation/docs/emra_controller.md`).
 - `agrobot_hardware/firmware` — ESP32 firmware, build/flash with PlatformIO (`pio run -t upload`).
 - `ros2 control list_controllers` — on the hardware RPi, check controller states.
 

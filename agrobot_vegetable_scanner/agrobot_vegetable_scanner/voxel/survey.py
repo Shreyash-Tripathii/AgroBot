@@ -9,7 +9,7 @@ import glob
 import os
 import sys
 
-from ament_index_python.packages import get_package_share_directory
+from agrobot_navigation.maps import maps_dirs  # noqa: F401  (re-exported: the tests patch survey.maps_dirs)
 
 RED = "\033[1;97;41m"
 OFF = "\033[0m"
@@ -17,16 +17,6 @@ OFF = "\033[0m"
 
 def survey_dir(map_yaml: str) -> str:
     return os.path.splitext(map_yaml)[0] + "_3d"
-
-
-def maps_dirs() -> list:
-    """maps/ and maps/sim/ of agrobot_navigation in the workspace source tree (backup copies ignored)."""
-    share = get_package_share_directory("agrobot_navigation")
-    ws = os.path.abspath(os.path.join(share, "..", "..", "..", ".."))
-    srcs = [p for p in glob.glob(os.path.join(ws, "src", "**", "agrobot_navigation"), recursive=True)
-            if "backup" not in p.lower()]
-    base = os.path.join(min(srcs, key=len), "maps") if srcs else os.path.join(share, "maps")
-    return [base, os.path.join(base, "sim")]
 
 
 def latest_survey(need: str = "bag") -> str:

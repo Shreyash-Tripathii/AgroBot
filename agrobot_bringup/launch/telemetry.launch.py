@@ -84,7 +84,7 @@ def generate_launch_description():
         Node(package='agrobot_bringup', executable='lidar_manager.py', name='lidar_manager', output='screen',
              parameters=[{'autostart': True}],
              condition=IfCondition(lc('lidar'))),
-        _include('agrobot_telemetry', 'foxglove.launch.py', {
+        _include('agrobot_bringup', 'foxglove.launch.py', {
             'port': lc('port'), 'address': lc('address'),
             'arm_commander': lc('arm_commander'), 'monitor': lc('monitor'), 'stack': lc('stack'),
             'autonomy_args': lc('autonomy_args')}),

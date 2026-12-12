@@ -1,0 +1,12 @@
+# Telemetry RPi: the cable to the hardware RPi (static 192.168.50.10).  Install:
+#   sudo cp netplan-ethernet-telemetry.yaml /etc/netplan/60-agrobot-ethernet.yaml && sudo chmod 600 /etc/netplan/60-agrobot-ethernet.yaml
+#   sudo netplan apply          # check the name of the Ethernet interface first: ip -br link  (eth0 on Ubuntu for the Pi)
+# No gateway on purpose: Wi-Fi keeps the default route (internet, ssh, the survey push to the PC).
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: false
+      dhcp6: false
+      addresses: [192.168.50.10/24]
+      optional: true        # do not wait for the cable at boot

@@ -5,7 +5,7 @@
   ros2 launch agrobot_bringup pc_link.launch.py [robot_domain:=<ROS_DOMAIN_ID>] [pc_domain:=77]
 
 The PC runs the detector in pc_domain (ROS_DOMAIN_ID=77). Its DDS reaches the hardware RPi over Wi-Fi: see
-config/cyclonedds_pc_link.xml.
+config/dds/ (service/setup_dds.sh writes the files).
 """
 import os
 import tempfile

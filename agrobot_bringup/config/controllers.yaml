@@ -27,14 +27,14 @@ controller_manager:
 
     # Drive chain (head -> tail):
     #   yaw_heading_controller -> fuzzy_gain_scheduler -> agrobot_base_controller -> wheels
-    # The first two are chainable controllers from agrobot_controllers. They hand each other
+    # The first two are chainable controllers from agrobot_hardware. They hand each other
     # the velocity command through reference interfaces in the same 50 Hz cycle, so there
     # are no topic hops between the IMU, the heading hold, the PID scheduler and the drive.
     yaw_heading_controller:
-      type: agrobot_controllers/YawHeadingController
+      type: agrobot_hardware/YawHeadingController
 
     fuzzy_gain_scheduler:
-      type: agrobot_controllers/FuzzyGainScheduler
+      type: agrobot_hardware/FuzzyGainScheduler
 
     # 3-DOF camera arm (only spawned when use_arm:=true). Both claim the arm joints'
     # "position" command interface, so run ONE at a time:

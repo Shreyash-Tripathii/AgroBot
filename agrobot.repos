@@ -1,0 +1,9 @@
+# Source dependencies that are NOT in the ROS apt repository. Import them next to this repository:
+#   cd ~/ros2_ws/src && vcs import < AgroBot/agrobot.repos        (python3-vcstool; the folder name of this repo does not matter)
+# On the telemetry RPi (the one wired to the lidar) this is required; the other machines can skip it
+# (rosdep will then complain about the key `sllidar_ros2`: pass --skip-keys sllidar_ros2 or import it anyway).
+repositories:
+  sllidar_ros2:
+    type: git
+    url: https://github.com/Slamtec/sllidar_ros2.git
+    version: main

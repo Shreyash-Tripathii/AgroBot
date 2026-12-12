@@ -28,6 +28,9 @@ def flag(context, name):
     return LaunchConfiguration(name).perform(context).lower() in ("1", "true", "yes", "on")
 
 
+from agrobot_navigation.paths import data_dir as ws_data  # noqa: E402
+
+
 def launch_setup(context, *args, **kwargs):
     sim = flag(context, "sim")
     st = {"use_sim_time": sim}
@@ -52,7 +55,7 @@ def launch_setup(context, *args, **kwargs):
                           "model": model,
                           "cam_width": 640, "cam_height": 360, "cam_fourcc": "MJPG", "stream_fps": 15.0,
                           "v4l2_ctls": "brightness=128,gain=64,backlight_compensation=0",
-                          "json_out": os.path.expanduser("~/vegetable_live_report.json")}
+                          "json_out": ws_data("vegetable_live_report.json")}
             prefix = (f"taskset -c {LaunchConfiguration('cpus').perform(context)} "
                       f"nice -n {LaunchConfiguration('nice').perform(context)}")
             env = {"OMP_NUM_THREADS": "2", "VEG_ORT_THREADS": "2"}
@@ -67,7 +70,7 @@ def launch_setup(context, *args, **kwargs):
                             additional_env=env, parameters=[det_params, st]))
 
     if flag(context, "servo"):
-        moveit_config = MoveItConfigsBuilder("agrobot", package_name="agrobot_moveit_config").to_moveit_configs()
+        moveit_config = MoveItConfigsBuilder("agrobot", package_name="agrobot_description").to_moveit_configs()
         with open(os.path.join(PKG, "config", "servo.yaml")) as f:   # plain {moveit_servo: {...}} dict
             servo = yaml.safe_load(f)
         actions.append(Node(package="moveit_servo", executable="servo_node", name="servo_node", output="screen",
@@ -108,7 +111,7 @@ def generate_launch_description():
                               description="detector input topic instead of the USB camera (PC: /camera/image_raw/compressed)"),
         DeclareLaunchArgument("row_planes", default_value=""),
         DeclareLaunchArgument("data_dir", default_value=""),
-        DeclareLaunchArgument("model", default_value=os.path.join(PKG, "weights", "capsicum_416.onnx")),
+        DeclareLaunchArgument("model", default_value=ws_data("models", "capsicum_416.onnx")),
         DeclareLaunchArgument("cpus", default_value="2,3"),
         DeclareLaunchArgument("nice", default_value="10"),
         OpaqueFunction(function=launch_setup),

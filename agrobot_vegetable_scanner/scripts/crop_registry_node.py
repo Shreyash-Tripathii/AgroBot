@@ -58,7 +58,8 @@ class RegistryNode(Node):
         self.odom_frame = p("odom_frame", "odom").value
         self.min_conf = float(p("min_conf", 0.30, dyn).value)
         self.d_max = float(p("d_max", 2.0, dyn).value)
-        data_dir = Path(os.path.expanduser(p("data_dir", "~/agrobot_crop_registry").value))
+        from agrobot_navigation.paths import data_dir as ws_data
+        data_dir = Path(os.path.expanduser(p("data_dir", "").value or ws_data("crop_registry")))
         planes_file = p("row_planes", "").value
         self.locator = make_locator(p("voxel_map", "").value, planes_file, self.d_max,
                                     float(p("fruit_radius", 0.035).value), float(p("ground_z", 0.03).value),

@@ -98,7 +98,7 @@ def relocalize(bag: str, map_yaml: str, params: str, out_csv: str, rate: float =
     procs = [
         start("map_server", ["ros2", "run", "nav2_map_server", "map_server", "--ros-args", "-p",
                              f"yaml_filename:={map_yaml}"] + sim),
-        start("emra_localizer", ["ros2", "run", "agrobot_emra_localization", "emra_localizer", "--ros-args",
+        start("emra_localizer", ["ros2", "run", "agrobot_navigation", "emra_localizer", "--ros-args",
                                  "--params-file", params] + sim + [
                                  "-p", "publish_tf:=false",            # the bag's map -> odom stays the only one
                                  "-p", "clear_costmaps_on_fix:=false", "-p", "set_initial_pose:=true",

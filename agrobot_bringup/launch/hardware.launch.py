@@ -14,9 +14,9 @@ Also the arm's USB webcam (camera:=true): agrobot_vegetable_scanner camera_node.
 stream to the PC's ROS domain, where the detector runs, and the detections back. Nothing else is shared with the PC.
 
 No RViz here. With use_arm (default) this also runs MoveIt's move_group (planning); it is skipped
-with a warning if MoveIt / agrobot_moveit_config is not installed on this machine. View and drive
+with a warning if MoveIt is not installed on this machine. View and drive
 everything from a PC with ONE window:
-  ros2 launch agrobot_telemetry telemetry.launch.py     (same ROS_DOMAIN_ID / DDS settings)
+  ros2 launch agrobot_bringup rviz.launch.py       (same ROS_DOMAIN_ID / DDS settings)
 
 ESP32 port: with esp32_port:=auto (default) every /dev/ttyUSB* and /dev/ttyACM* is
 scanned. A single port is the ESP32; with several, the one whose USB vendor is a known
@@ -206,10 +206,11 @@ def launch_setup(context, *args, **kwargs):
     # ---- MoveIt move_group (planning only; arm_controller above executes the trajectories) ----
     if use_moveit:
         try:
+            get_package_share_directory('moveit_ros_move_group')   # PackageNotFoundError: MoveIt not installed
             moveit_launch = os.path.join(
-                get_package_share_directory('agrobot_moveit_config'), 'launch', 'moveit.launch.py')
+                get_package_share_directory('agrobot_description'), 'launch', 'moveit.launch.py')
         except PackageNotFoundError:
-            actions.append(LogInfo(msg='[hardware] agrobot_moveit_config not found: MoveIt '
+            actions.append(LogInfo(msg='[hardware] MoveIt (moveit_ros_move_group) not found: MoveIt '
                                        'disabled (install MoveIt, or pass moveit:=false).'))
         else:
             actions.append(IncludeLaunchDescription(
@@ -217,7 +218,7 @@ def launch_setup(context, *args, **kwargs):
                 launch_arguments={'use_sim_time': 'false'}.items()))
         # MoveIt plan / execute as services for the Foxglove Arm Planner: next to move_group, on this RPi
         if _flag(context, 'arm_commander'):
-            actions.append(Node(package='agrobot_telemetry', executable='arm_commander.py', name='arm_commander',
+            actions.append(Node(package='agrobot_bringup', executable='arm_commander.py', name='arm_commander',
                                 output='log'))
     # ---- arm camera -> /camera/image_raw/compressed (cores 2-3: the detector runs on the PC now) ----
     if _flag(context, 'camera'):
@@ -259,7 +260,7 @@ def generate_launch_description():
                               description='Serial port with the ultrasonic lines (virtual port from the telemetry Pi)'),
         DeclareLaunchArgument('moveit', default_value='true',
                               description='Run MoveIt move_group for the arm (needs use_arm and '
-                                          'MoveIt + agrobot_moveit_config; skipped if missing)'),
+                                          'MoveIt; skipped if missing)'),
         DeclareLaunchArgument('arm_commander', default_value='true',
                               description='Run arm_commander (Foxglove Arm Planner services) next to move_group'),
         DeclareLaunchArgument('use_ekf', default_value='true',

@@ -6,7 +6,7 @@ Gazebo (gz sim) simulation of AgroBot - one command, same stack as the real robo
   ros2 launch agrobot_gazebo sim.launch.py gui:=false            # headless
   ros2 launch agrobot_gazebo sim.launch.py rviz:=true            # + the RViz window (Nav2 + MotionPlanning), drive / plan from it
   ros2 launch agrobot_gazebo sim.launch.py world:=agricultural_row   # crop-scanner / 3D mapping world (agrobot_vegetable_scanner)
-  ros2 launch agrobot_telemetry telemetry.launch.py sim:=true    # or the RViz window on its own (separate)
+  ros2 launch agrobot_bringup rviz.launch.py sim:=true    # or the RViz window on its own (separate)
   ros2 launch agrobot_gazebo sim.launch.py world:=empty_test use_arm:=false
 
 What runs (names, topics and frames match hardware.launch.py + laser.launch.py):
@@ -17,7 +17,7 @@ What runs (names, topics and frames match hardware.launch.py + laser.launch.py):
                          /camera/camera_info, /clock; IMUs via ros2_control like the real BNO085
   localisation           robot_localization EKF (same ekf.yaml)
 
-RViz is optional (rviz:=true includes agrobot_telemetry's telemetry.launch.py with sim:=true; voxel_view:=true also
+RViz is optional (rviz:=true includes agrobot_bringup's rviz.launch.py with sim:=true; voxel_view:=true also
 shows the 3D voxel map). move_group (MoveIt) runs here by default when use_arm is true; pass moveit:=false to skip it.
 
 Drive it with any /cmd_vel publisher (plain Twist), e.g.
@@ -55,25 +55,17 @@ def launch_setup(context, *args, **kwargs):
     z = LaunchConfiguration('z').perform(context)
     yaw = LaunchConfiguration('yaw').perform(context)
     world = LaunchConfiguration('world').perform(context).strip()
-    try:
-        pkg_scanner = get_package_share_directory('agrobot_vegetable_scanner')
-    except PackageNotFoundError:
-        pkg_scanner = ''
     world_path = world
-    if not world.endswith('.sdf'):          # agrobot_gazebo/worlds first, then the crop-scanner worlds
-        candidates = [os.path.join(pkg_gazebo, 'worlds', f'{world}.sdf')]
-        if pkg_scanner:
-            candidates.append(os.path.join(pkg_scanner, 'worlds', f'{world}.sdf'))
-        world_path = next((c for c in candidates if os.path.isfile(c)), candidates[0])
+    if not world.endswith('.sdf'):          # a name from agrobot_gazebo/worlds
+        world_path = os.path.join(pkg_gazebo, 'worlds', f'{world}.sdf')
     if not os.path.isfile(world_path):
         raise RuntimeError(f'World not found: {world_path}')
 
     sim_time = {'use_sim_time': True}
     models_dir = os.path.join(pkg_gazebo, 'models')
     existing = os.environ.get('GZ_SIM_RESOURCE_PATH', '')
-    # + the scanner world's textures (models/) and the parent of the description share (package://agrobot_description/meshes)
-    scanner_models = os.path.join(pkg_scanner, 'models') if pkg_scanner else ''
-    resource_path = os.pathsep.join([p for p in (models_dir, os.path.join(pkg_gazebo, 'worlds'), scanner_models,
+    # + the parent of the description share (package://agrobot_description/meshes)
+    resource_path = os.pathsep.join([p for p in (models_dir, os.path.join(pkg_gazebo, 'worlds'),
                                                  os.path.dirname(pkg_desc), existing) if p])
 
     # ---- Gazebo ------------------------------------------------------------
@@ -155,12 +147,13 @@ def launch_setup(context, *args, **kwargs):
                             parameters=[os.path.join(pkg_bringup, 'config', 'ekf.yaml'), sim_time]))
     if use_moveit:
         # Planning only (move_group): the controllers and robot_state_publisher above already
-        # serve it. The planning UI is the MotionPlanning display of agrobot_telemetry.
+        # serve it. The planning UI is the MotionPlanning display of agrobot_bringup's rviz.launch.py.
         try:
+            get_package_share_directory('moveit_ros_move_group')   # PackageNotFoundError: MoveIt not installed
             moveit_launch = os.path.join(
-                get_package_share_directory('agrobot_moveit_config'), 'launch', 'moveit.launch.py')
+                get_package_share_directory('agrobot_description'), 'launch', 'moveit.launch.py')
         except PackageNotFoundError:
-            actions.append(LogInfo(msg='[sim] agrobot_moveit_config not found: MoveIt disabled '
+            actions.append(LogInfo(msg='[sim] MoveIt (moveit_ros_move_group) not found: MoveIt disabled '
                                        '(build it, or pass moveit:=false).'))
         else:
             actions.append(IncludeLaunchDescription(
@@ -168,22 +161,17 @@ def launch_setup(context, *args, **kwargs):
                 launch_arguments={'use_sim_time': 'true'}.items()))
     if _flag(context, 'rviz'):
         # the ONE RViz window of the project (Nav2 + MotionPlanning), after the sim has started publishing
-        try:
-            telemetry_launch = os.path.join(get_package_share_directory('agrobot_telemetry'), 'launch',
-                                            'telemetry.launch.py')
-        except PackageNotFoundError:
-            actions.append(LogInfo(msg='[sim] agrobot_telemetry not found: no RViz (build it).'))
-        else:
-            actions.append(TimerAction(period=6.0, actions=[IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(telemetry_launch),
-                launch_arguments={'sim': 'true', 'voxel_view': LaunchConfiguration('voxel_view').perform(context)}.items())]))
+        rviz_launch = os.path.join(get_package_share_directory('agrobot_bringup'), 'launch', 'rviz.launch.py')
+        actions.append(TimerAction(period=6.0, actions=[IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(rviz_launch),
+            launch_arguments={'sim': 'true', 'voxel_view': LaunchConfiguration('voxel_view').perform(context)}.items())]))
     return actions
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('world', default_value='agro_field',
-                              description="'agro_field', 'empty_test', or a path to an .sdf"),
+                              description="a name from worlds/ ('agro_field', 'agro_maze', 'empty_test', 'agricultural_row', 'row_deep', 'row_wavy') or a path to an .sdf"),
         DeclareLaunchArgument('use_arm', default_value='true',
                               description='Include the 3-DOF arm and its camera'),
         DeclareLaunchArgument('use_ekf', default_value='true'),
@@ -192,7 +180,7 @@ def generate_launch_description():
         DeclareLaunchArgument('gui', default_value='true',
                               description='false = headless server (no gz window)'),
         DeclareLaunchArgument('rviz', default_value='false',
-                              description='Also open RViz (agrobot_telemetry: Nav2 panel + MotionPlanning)'),
+                              description='Also open RViz (agrobot_bringup rviz.launch.py: Nav2 panel + MotionPlanning)'),
         DeclareLaunchArgument('voxel_view', default_value='false',
                               description='With rviz:=true: show the 3D voxel map displays (agrobot_vegetable_scanner)'),
         DeclareLaunchArgument('x', default_value='0.0'),

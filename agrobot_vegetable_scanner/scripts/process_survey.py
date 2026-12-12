@@ -5,7 +5,7 @@
                                                        [--no-push] [-- <build_voxel_map.py options>]
 
 1. Picks `<surveys>/<name>_3d` (default: the newest; `map_<YYYYmmdd_HHMMSS>` names sort by their time, others by
-   modification time). <surveys> = $AGROBOT_PC_SURVEYS or ~/ros2_ws/surveys, where survey_push.sh puts them.
+   modification time). <surveys> = $AGROBOT_PC_SURVEYS or <workspace>/data/surveys, where survey_push.sh puts them.
 2. Runs build_voxel_map.py on it (--poses auto: re-localised against the map when slam_toolbox closed a loop).
 3. Copies voxels.npz, cloud.ply, build_report.json (+ relocalized_poses.csv) back to the robot's
    `<robot_maps_dir>/<name>_3d/` (robot and robot_maps_dir from the survey's survey_info.yaml, written by
@@ -68,7 +68,7 @@ def main() -> int:
     argv = argv[:argv.index("--")] if "--" in argv else argv
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?", default="")
-    ap.add_argument("--surveys", default=os.environ.get("AGROBOT_PC_SURVEYS", "ros2_ws/surveys"))
+    ap.add_argument("--surveys", default=os.environ.get("AGROBOT_PC_SURVEYS") or ws_data("surveys"))
     ap.add_argument("--robot", default="", help="user@host to send the result to (default: from survey_info.yaml)")
     ap.add_argument("--local", action="store_true", help="the 'robot' is this machine (simulation)")
     ap.add_argument("--no-push", action="store_true", help="build only")

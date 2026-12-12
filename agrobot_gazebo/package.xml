@@ -9,26 +9,32 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <!-- other AgroBot packages -->
   <exec_depend>agrobot_description</exec_depend>
   <exec_depend>agrobot_bringup</exec_depend>
-  <exec_depend>agrobot_controllers</exec_depend>
-  <exec_depend>agrobot_moveit_config</exec_depend>
-  <exec_depend>ros_gz_sim</exec_depend>
-  <exec_depend>ros_gz_bridge</exec_depend>
-  <exec_depend>ros_gz_image</exec_depend>
-  <exec_depend>gz_ros2_control</exec_depend>
+  <exec_depend>agrobot_hardware</exec_depend>
+
+  <!-- simulator (PC only): skipped when AGROBOT_ROLE=rpi -->
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">ros_gz_sim</exec_depend>
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">ros_gz_bridge</exec_depend>
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">ros_gz_image</exec_depend>
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">gz_ros2_control</exec_depend>
+  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">joint_state_publisher_gui</exec_depend>
+
+  <!-- same stack as the robot -->
   <exec_depend>controller_manager</exec_depend>
-  <exec_depend>joint_state_broadcaster</exec_depend>
-  <exec_depend>imu_sensor_broadcaster</exec_depend>
-  <exec_depend>diff_drive_controller</exec_depend>
-  <exec_depend>joint_trajectory_controller</exec_depend>
-  <exec_depend>forward_command_controller</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>robot_localization</exec_depend>
   <exec_depend>laser_filters</exec_depend>
-  <exec_depend>xacro</exec_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
   <exec_depend>teleop_twist_keyboard</exec_depend>
-  <exec_depend>agrobot_telemetry</exec_depend>   <!-- rviz:=true -->
+
+  <!-- world generators (scripts/generate_*.py) -->
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

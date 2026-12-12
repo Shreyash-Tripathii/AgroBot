@@ -1,0 +1,17 @@
+    <!-- PC link (hardware RPi only, pc_link.launch.py / domain_bridge): only the bridge joins domain 77, over Wi-Fi,
+         unicast to the PC. Update the PC address when the Wi-Fi network changes. -->
+    <Domain id="77">
+        <General>
+            <Interfaces>
+                <NetworkInterface name="@WIFI_IF@"/>
+            </Interfaces>
+            <AllowMulticast>false</AllowMulticast>
+        </General>
+        <Discovery>
+            <Peers>
+                <Peer address="@PC_IP@"/>
+            </Peers>
+            <ParticipantIndex>auto</ParticipantIndex>
+            <MaxAutoParticipantIndex>20</MaxAutoParticipantIndex>
+        </Discovery>
+    </Domain>
