@@ -75,6 +75,9 @@ class MapAutosaver(Node):
         width = msg.info.width
         height = msg.info.height
         res = msg.info.resolution
+        if width <= 0 or height <= 0 or len(msg.data) < width * height:
+            self.get_logger().error(f'Cannot save map: bad /map ({width}x{height}, {len(msg.data)} cells)')
+            return False
         origin_x = msg.info.origin.position.x
         origin_y = msg.info.origin.position.y
 
@@ -92,8 +95,8 @@ class MapAutosaver(Node):
         # Write binary PGM (P5) image: top row first (y from height-1 down to 0)
         pixels = bytearray(width * height)
         data = msg.data
-        free_cell_max = int(self.free_thresh * 100.0)
-        occ_cell_min = int(self.occupied_thresh * 100.0)
+        free_cell_max = int(round(self.free_thresh * 100.0))   # not int(): 0.29 * 100 = 28.999...
+        occ_cell_min = int(round(self.occupied_thresh * 100.0))
 
         idx = 0
         for y in range(height - 1, -1, -1):
@@ -110,10 +113,13 @@ class MapAutosaver(Node):
                     pixels[idx] = 205
                 idx += 1
 
-        with open(pgm_path, 'wb') as f:
-            header = f"P5\n{width} {height}\n255\n".encode('ascii')
-            f.write(header)
-            f.write(pixels)
+        def write_atomic(path, data, mode):
+            # a crash or a kill halfway must not leave a half-written map that localization would load
+            with open(path + '.tmp', mode) as f:
+                f.write(data)
+            os.replace(path + '.tmp', path)
+
+        write_atomic(pgm_path, f"P5\n{width} {height}\n255\n".encode('ascii') + bytes(pixels), 'wb')
 
         # Write companion YAML file
         yaml_content = (
@@ -125,13 +131,11 @@ class MapAutosaver(Node):
             f"occupied_thresh: {self.occupied_thresh}\n"
             f"free_thresh: {self.free_thresh}\n"
         )
-        with open(yaml_path, 'w', encoding='utf-8') as f:
-            f.write(yaml_content)
+        write_atomic(yaml_path, yaml_content, 'w')
 
         # Update latest_map.txt so localization mode picks it up automatically
         pointer_path = os.path.join(self.maps_dir, 'latest_map.txt')
-        with open(pointer_path, 'w', encoding='utf-8') as f:
-            f.write(self.map_name + '\n')
+        write_atomic(pointer_path, self.map_name + '\n', 'w')
 
         self.saved_once = True
         self.get_logger().info(

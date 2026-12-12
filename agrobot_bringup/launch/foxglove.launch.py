@@ -33,6 +33,7 @@ def generate_launch_description():
     bridge = Node(
         package='foxglove_bridge', executable='foxglove_bridge', name='foxglove_bridge',
         output='log',
+        respawn=True, respawn_delay=3.0,    # a bridge that died at boot (DDS not ready) must come back by itself
         parameters=[{
             'port': port,
             'address': LaunchConfiguration('address'),

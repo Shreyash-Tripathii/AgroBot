@@ -24,5 +24,5 @@ teleop_twist_joy_node:
     scale_angular_turbo:
       yaw: 2.0
 
-    publish_stamped_twist: true   # diff_drive_controller needs TwistStamped
+    publish_stamped_twist: false  # plain Twist: yaw_heading_controller (input_stamped: false) is the first in the chain
     frame: base_link

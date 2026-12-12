@@ -8,9 +8,11 @@
 set -u
 LEN=${1:?usage: row_scan_split.sh <row length in metres> [launch args]}
 shift
+[[ $LEN =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "row length must be a number of metres, got '$LEN'"; exit 1; }
+ARGS=''; for a in "$@"; do ARGS+=" $(printf '%q' "$a")"; done      # quoted: the remote shell must not re-split them
 TEL=${TEL:-rpi2@brain.local}
 HW=${HW:-rpi@agro.local}
-MAPS=ros2_ws/src/Agrobot/agrobot_navigation/maps            # on the telemetry RPi
+MAPS=${RPI_CLONE:-ros2_ws/src/Agrobot}/agrobot_navigation/maps   # on the telemetry RPi (RPI_CLONE: its clone folder, relative to home)
 ENV='set -a; . /etc/default/agrobot; set +a; source /opt/ros/jazzy/setup.bash; source ~/ros2_ws/install/setup.bash'
 SERVO_LAUNCH='ros2 launch agrobot_vegetable_scanner scanner[.]launch.py'     # [.]: pkill must not match itself
 
@@ -24,4 +26,4 @@ echo "starting the arm servo on the telemetry RPi (log: /tmp/row_scan_servo.log)
 ssh -n "$TEL" "$ENV; exec ros2 launch agrobot_vegetable_scanner scanner.launch.py detector:=false servo:=true scanner:=false registry:=false" > /tmp/row_scan_servo.log 2>&1 &
 trap 'ssh -n "$TEL" "pkill -INT -f \"$SERVO_LAUNCH\""' EXIT
 
-ssh -t "$HW" "$ENV; exec nice -n 5 ros2 launch agrobot_vegetable_scanner row_scan.launch.py row_length:=$LEN servo:=false voxel_map:=\$HOME/ros2_ws/data/scan_map $*"
+ssh -t "$HW" "$ENV; exec nice -n 5 ros2 launch agrobot_vegetable_scanner row_scan.launch.py row_length:=$LEN servo:=false voxel_map:=\$HOME/ros2_ws/data/scan_map$ARGS"

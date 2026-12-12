@@ -104,8 +104,10 @@ class CameraNode(Node):
         """Stop both threads (publish first) before ROS goes away, then free the camera."""
         self.running = False
         self.pub_thread.join(timeout=2.0)
-        self.grabber.stop()
-        self.cap.release()
+        if self.grabber.stop():
+            self.cap.release()
+        else:
+            self.get_logger().warning('camera reader still blocked: not releasing the device (the process exits next)')
 
 
 def main() -> None:

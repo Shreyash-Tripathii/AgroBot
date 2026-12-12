@@ -150,7 +150,7 @@ Normally you start these with the Foxglove buttons (`autonomy_manager`), not by 
 
 Real-robot speeds (EMRA stack): at most 0.2 m/s (`FollowPath.max_vel_x`, `velocity_smoother`), at least 0.1 m/s when driving forward
 (`FollowPath.min_drive_speed`; the wheels stall / slip below it); a `/speed_limit` below 1 cm/s (the scanner pausing the base) is a
-real stop. The track width is `wheel_separation` 0.22 x `wheel_separation_multiplier` 1.71 (measured with `spin_test.py`; the
+real stop, also when `min_drive_speed` is 0 (sim) and during the final heading alignment. The track width is `wheel_separation` 0.22 x `wheel_separation_multiplier` 1.71 (measured with `spin_test.py`; the
 `fuzzy_gain_scheduler`'s `wheel_separation` must be 0.376; only read at start-up).
 The robot footprint is the chassis polygon `[[0.1725, 0.1525], [0.1725, -0.1525], [-0.1725, -0.1525], [-0.1725, 0.1525]]`
 (chassis + 5 cm per side), no extra `footprint_padding`, in both costmaps of `nav2_params.yaml` and
@@ -186,7 +186,7 @@ then `colcon build --packages-select <pkg>` on that RPi (the EMRA C++ takes ~3 m
 `agrobot_ctl.sh ... restart` for the service that uses it. After packages were merged / renamed delete the stale
 `build/<pkg>` + `install/<pkg>` first. `controllers.yaml` and `agrobot_hardware` (plugin names) must be deployed together.
 Autonomy launches pick up new params the next time a mode is started. Without `--symlink-install`, edits to Python scripts and
-config need a rebuild. Tests: `colcon test --packages-select <pkg>` (hardware 15, navigation 33 cases, scanner 77; the `agrobot_bringup`
+config need a rebuild. Tests: `colcon test --packages-select <pkg>` (hardware 15, navigation 38 cases, scanner 77; the `agrobot_bringup`
 flake8 / pep257 lint failures are known).
 
 ## Other tools

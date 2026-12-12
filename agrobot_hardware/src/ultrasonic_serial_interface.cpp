@@ -5,6 +5,7 @@
 // URDF: <ros2_control type="sensor">, hardware param serial_port, one <sensor> per range with param index (0..2),
 // optional param max_range (m; readings beyond it are published as it) and state interface "range".
 // stale_timeout_s (0.5): readings older than this become -1.
+#include <exception>
 #include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -35,6 +36,7 @@ public:
     }
     const auto & hp = info_.hardware_parameters;
     if (hp.count("serial_port")) {port_ = hp.at("serial_port");}
+    try {
     if (hp.count("stale_timeout_s")) {stale_s_ = std::stod(hp.at("stale_timeout_s"));}
     for (const auto & s : info_.sensors) {
       const auto it = s.parameters.find("index");
@@ -46,6 +48,10 @@ public:
       index_.push_back(index);
       const auto max = s.parameters.find("max_range");
       max_.push_back(max == s.parameters.end() ? std::numeric_limits<double>::infinity() : std::stod(max->second));
+    }
+    } catch (const std::exception & e) {   // stoi / stod on a bad URDF value
+      RCLCPP_FATAL(log_, "Bad numeric parameter in the ultrasonic URDF block: %s", e.what());
+      return hardware_interface::CallbackReturn::ERROR;
     }
     value_.assign(index_.size(), kNoData);
     return hardware_interface::CallbackReturn::SUCCESS;

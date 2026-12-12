@@ -301,7 +301,7 @@ def main():
                         tf.write(','.join(f'{v:.4f}' for v in r) + '\n')
                 if st:
                     with open(os.path.join(a.out, 'emra', trial + '.csv'), 'w') as ef:
-                        ef.write('total_ms,opt_ms,iterations,evaluations,t_max,cost,violation,warm,seed_best,v,w,remaining\n')
+                        ef.write('total_ms,opt_ms,iterations,evaluations,t_max,cost,violation,warm,seed_best,v,w,remaining,escape,start_pen\n')
                         for r in st:
                             ef.write(','.join(f'{v:.4f}' for v in r) + '\n')
                 print(f'[trials]   {row["status"]} in {row["duration_s"]} s, path {row["path_len_m"]} m, goal err {row["goal_err_m"]} m, '

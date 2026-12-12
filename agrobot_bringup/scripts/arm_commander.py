@@ -15,6 +15,7 @@ It runs on the hardware RPi next to move_group. It holds no /joint_states subscr
 subscriber cost ~30% of a core): the plan request starts from an empty "diff" state, i.e. wherever move_group's
 own monitored state says the arm is.
 """
+import threading
 import time
 
 import rclpy
@@ -59,8 +60,10 @@ class ArmCommander(Node):
         self.create_service(Trigger, '/arm_commander/execute', self._execute, callback_group=cb)
         self.create_service(Trigger, '/arm_commander/stop', self._stop, callback_group=cb)
 
+        self._lk = threading.Lock()   # plan / goal_handle / _executing are touched by several executor threads
         self.plan = None          # RobotTrajectory
         self.goal_handle = None
+        self._executing = False   # from 'execute' until the result (covers the time before the goal is accepted)
         self._status('idle')
 
     def _status(self, text):
@@ -93,12 +96,13 @@ class ArmCommander(Node):
             req.max_acceleration_scaling_factor = 0.5
 
         self._status('planning')
-        self.plan = None
+        with self._lk:
+            self.plan = None
         fut = self.plan_client.call_async(GetMotionPlan.Request(motion_plan_request=req))
         # reentrant group + multithreaded executor: wait without blocking other callbacks
-        deadline = self.get_clock().now().nanoseconds + int((req.allowed_planning_time + 5.0) * 1e9)
+        deadline = time.monotonic() + req.allowed_planning_time + 5.0   # wall clock: a paused sim clock must not hang this
         while not fut.done():
-            if self.get_clock().now().nanoseconds > deadline:
+            if time.monotonic() > deadline:
                 self._status('failed: planning timed out')
                 response.motion_plan_response.error_code.val = MoveItErrorCodes.TIMED_OUT
                 return response
@@ -107,7 +111,8 @@ class ArmCommander(Node):
         response.motion_plan_response = result.motion_plan_response
         code = result.motion_plan_response.error_code.val
         if code == MoveItErrorCodes.SUCCESS:
-            self.plan = result.motion_plan_response.trajectory
+            with self._lk:
+                self.plan = result.motion_plan_response.trajectory
             self._status('planned')
         else:
             self._status(f'failed: {code_name(code)}')
@@ -115,18 +120,24 @@ class ArmCommander(Node):
 
     # ------------------------------------------------------------------ execute
     def _execute(self, request, response):
-        if self.plan is None:
+        with self._lk:
+            plan, busy = self.plan, self._executing
+            if plan is not None and not busy:
+                self._executing = True
+        if plan is None:
             response.success, response.message = False, 'no plan: press Plan first'
             return response
-        if self.goal_handle is not None:
+        if busy:
             response.success, response.message = False, 'already executing'
             return response
         if not self.exec_client.wait_for_server(timeout_sec=1.0):
+            with self._lk:
+                self._executing = False
             self._status('failed: move_group not available')
             response.success, response.message = False, 'execute_trajectory action not available'
             return response
         goal = ExecuteTrajectory.Goal()
-        goal.trajectory = self.plan
+        goal.trajectory = plan
         self._status('executing')
         send = self.exec_client.send_goal_async(goal)
         send.add_done_callback(self._on_goal_response)
@@ -136,13 +147,18 @@ class ArmCommander(Node):
     def _on_goal_response(self, fut):
         gh = fut.result()
         if not gh.accepted:
+            with self._lk:
+                self._executing = False
             self._status('failed: execution rejected')
             return
-        self.goal_handle = gh
+        with self._lk:
+            self.goal_handle = gh
         gh.get_result_async().add_done_callback(self._on_result)
 
     def _on_result(self, fut):
-        self.goal_handle = None
+        with self._lk:
+            self.goal_handle = None
+            self._executing = False
         res = fut.result().result
         code = res.error_code.val
         if code == MoveItErrorCodes.SUCCESS:
@@ -154,10 +170,12 @@ class ArmCommander(Node):
 
     # ------------------------------------------------------------------ stop
     def _stop(self, request, response):
-        if self.goal_handle is None:
+        with self._lk:
+            gh = self.goal_handle
+        if gh is None:
             response.success, response.message = False, 'nothing is executing'
             return response
-        self.goal_handle.cancel_goal_async()
+        gh.cancel_goal_async()
         response.success, response.message = True, 'cancel requested'
         return response
 

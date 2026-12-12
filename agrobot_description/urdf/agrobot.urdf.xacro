@@ -46,8 +46,8 @@
   <xacro:macro name="box_inertia" params="m w d h">
     <inertial>
       <mass value="${m}"/>
-      <inertia ixx="${(m/12)*(d*d + h*h)}" ixy="0.0" ixz="0.0"
-               iyy="${(m/12)*(w*w + h*h)}" iyz="0.0"
+      <inertia ixx="${(m/12)*(w*w + h*h)}" ixy="0.0" ixz="0.0"
+               iyy="${(m/12)*(d*d + h*h)}" iyz="0.0"
                izz="${(m/12)*(w*w + d*d)}"/>
     </inertial>
   </xacro:macro>

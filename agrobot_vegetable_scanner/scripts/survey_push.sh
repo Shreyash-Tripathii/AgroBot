@@ -43,7 +43,7 @@ if [ "$PC" = local ]; then
   case $DEST in /*) ;; *) DEST="$HOME/$DEST";; esac
   mkdir -p "$DEST" && rsync -a "$MAPS/$NAME.yaml" "$MAPS/$NAME.pgm" "$SV" "$DEST/"
 else
-  ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC" "mkdir -p $DEST" &&
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "$PC" "mkdir -p $(printf %q "$DEST")" &&
     rsync -a --partial -e "ssh -o BatchMode=yes -o ConnectTimeout=10" "$MAPS/$NAME.yaml" "$MAPS/$NAME.pgm" "$SV" "$PC:$DEST/"
 fi
 RC=$?

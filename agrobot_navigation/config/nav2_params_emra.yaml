@@ -253,6 +253,7 @@ smoother_server:
     EmraSmoother:
       plugin: "agrobot_emra_smoother::EmraSmoother"
       safe_radius: 0.23              # half-diagonal of the footprint polygon (no padding)
+      allow_unknown: true            # same as planner_server: a path through unknown space must not be rejected here
       start_escape_dist: 0.5
       corridor_margin: 1.5           # costmap snapshot = path bounding box + this
       control_spacing: 0.75

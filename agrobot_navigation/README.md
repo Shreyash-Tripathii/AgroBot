@@ -46,7 +46,7 @@ agrobot_navigation/
 ├── behavior_trees/ navigate_to_pose_emra.xml
 ├── maps/           saved maps (+ sim/)  and the 3D surveys <map>_3d/
 ├── scripts/        frontier_explorer.py  global_localizer.py  map_autosaver.py   emra/ (trial runners, tasks/t0..t8)
-├── agrobot_navigation/   __init__.py  maps.py            (Python module)
+├── agrobot_navigation/   __init__.py  maps.py  paths.py   (Python module)
 ├── src/ include/ bench/ test/ plugins/                    (EMRA C++: emra_controller, emra_localization, emra_smoother)
 ├── docs/           emra_controller.md  emra_localization.md
 ├── CMakeLists.txt  package.xml
@@ -117,6 +117,7 @@ agrobot_navigation/
 | File | What it is |
 |---|---|
 | `maps.py` | Where the maps live: `maps/` of this package in the **source** tree (so saved maps survive a rebuild), `share/.../maps` otherwise; `resolve_maps_directory`, `maps_dirs`, `resolve_latest_map_yaml`. Used by `autonomy.launch.py` and by the survey tools of `agrobot_vegetable_scanner`. |
+| `paths.py` | `workspace_root()` (`$AGROBOT_WS`, else the install prefix's workspace) and `data_dir(*parts)` = `<ws>/data/<parts>` where everything generated goes (creates `data/COLCON_IGNORE`). |
 | `__init__.py` | Empty (marks the package). |
 
 ### C++: the EMRA components (`src/`, `include/`, `bench/`, `test/`, `plugins/`)

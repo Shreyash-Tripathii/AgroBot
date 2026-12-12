@@ -92,6 +92,10 @@ controller_interface::CallbackReturn YawHeadingController::on_configure(
   kd_ = node->get_parameter("kd").as_double();
   ki_ = node->get_parameter("ki").as_double();
   max_angular_vel_ = node->get_parameter("max_angular_vel").as_double();
+  if (max_angular_vel_ < 0.0) {   // std::clamp(x, -m, m) is undefined for m < 0
+    RCLCPP_ERROR(node->get_logger(), "max_angular_vel must be >= 0");
+    return controller_interface::CallbackReturn::ERROR;
+  }
   max_heading_error_ = node->get_parameter("max_heading_error").as_double();
   cmd_timeout_ = node->get_parameter("cmd_timeout").as_double();
   pass_through_without_imu_ = node->get_parameter("pass_through_without_imu").as_bool();
@@ -105,14 +109,14 @@ controller_interface::CallbackReturn YawHeadingController::on_configure(
       cmd_vel_topic_, rclcpp::SystemDefaultsQoS(),
       [this](const geometry_msgs::msg::TwistStamped::SharedPtr msg) {
         cmd_buffer_.writeFromNonRT(
-          Cmd{msg->twist.linear.x, msg->twist.angular.z, get_node()->now().seconds()});
+          Cmd{msg->twist.linear.x, msg->twist.angular.z, ++cmd_count_});
       });
   } else {
     twist_sub_ = node->create_subscription<geometry_msgs::msg::Twist>(
       cmd_vel_topic_, rclcpp::SystemDefaultsQoS(),
       [this](const geometry_msgs::msg::Twist::SharedPtr msg) {
         cmd_buffer_.writeFromNonRT(
-          Cmd{msg->linear.x, msg->angular.z, get_node()->now().seconds()});
+          Cmd{msg->linear.x, msg->angular.z, ++cmd_count_});
       });
   }
 
@@ -129,6 +133,7 @@ controller_interface::CallbackReturn YawHeadingController::on_activate(
   target_valid_ = false;
   integral_error_ = 0.0;
   cmd_buffer_.writeFromNonRT(Cmd{});  // ignore anything received before activation
+  last_seq_ = 0;
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -158,7 +163,8 @@ controller_interface::return_type YawHeadingController::update_reference_from_su
   const rclcpp::Time & time, const rclcpp::Duration &)
 {
   const Cmd c = *cmd_buffer_.readFromRT();
-  const bool timed_out = (time.seconds() - c.stamp_s) > cmd_timeout_;
+  if (c.seq != last_seq_) {last_seq_ = c.seq; seen_time_s_ = time.seconds();}
+  const bool timed_out = c.seq == 0 || (time.seconds() - seen_time_s_) > cmd_timeout_;
   reference_interfaces_[0] = timed_out ? 0.0 : c.vx;
   reference_interfaces_[1] = timed_out ? 0.0 : c.wz;
   return controller_interface::return_type::OK;

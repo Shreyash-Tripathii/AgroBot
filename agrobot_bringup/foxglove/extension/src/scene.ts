@@ -224,7 +224,11 @@ export class ArmScene {
     if (x === undefined || y === undefined || z === undefined || rgb === undefined) {
       return;
     }
-    const n = cloud.width * cloud.height;
+    if (!(cloud.point_step >= Math.max(x, y, z, rgb) + 4)) {
+      return; // malformed fields
+    }
+    // never read past the buffer, whatever width x height claims
+    const n = Math.min(cloud.width * cloud.height, Math.floor(cloud.data.byteLength / cloud.point_step));
     const view = new DataView(cloud.data.buffer, cloud.data.byteOffset, cloud.data.byteLength);
     const mesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE),

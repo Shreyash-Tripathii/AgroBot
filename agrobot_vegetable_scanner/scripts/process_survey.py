@@ -24,6 +24,8 @@ from datetime import datetime
 
 import yaml
 
+from agrobot_navigation.paths import data_dir as ws_data
+
 RESULTS = ("voxels.npz", "cloud.ply", "build_report.json", "relocalized_poses.csv")
 
 

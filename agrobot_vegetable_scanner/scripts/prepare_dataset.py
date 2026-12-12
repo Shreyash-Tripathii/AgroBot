@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Dataset scaffolding and color-based maturity auto-labeling utilities."""
 
 from __future__ import annotations

@@ -46,9 +46,12 @@ class FrameGrabber:
         with self._lock:
             return self._item
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
+        """True when the reader thread has ended: only then may the caller release the capture device (a blocked
+        read() racing cap.release() can crash V4L2)."""
         self.running = False
-        self._thread.join(timeout=2.0)
+        self._thread.join(timeout=5.0)
+        return not self._thread.is_alive()
 
 
 def load_intrinsics(path: str | None, width: int, height: int) -> tuple:

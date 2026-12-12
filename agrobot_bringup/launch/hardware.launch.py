@@ -205,11 +205,13 @@ def launch_setup(context, *args, **kwargs):
         ))
     # ---- MoveIt move_group (planning only; arm_controller above executes the trajectories) ----
     if use_moveit:
+        moveit_found = True
         try:
             get_package_share_directory('moveit_ros_move_group')   # PackageNotFoundError: MoveIt not installed
             moveit_launch = os.path.join(
                 get_package_share_directory('agrobot_description'), 'launch', 'moveit.launch.py')
         except PackageNotFoundError:
+            moveit_found = False
             actions.append(LogInfo(msg='[hardware] MoveIt (moveit_ros_move_group) not found: MoveIt '
                                        'disabled (install MoveIt, or pass moveit:=false).'))
         else:
@@ -217,7 +219,7 @@ def launch_setup(context, *args, **kwargs):
                 PythonLaunchDescriptionSource(moveit_launch),
                 launch_arguments={'use_sim_time': 'false'}.items()))
         # MoveIt plan / execute as services for the Foxglove Arm Planner: next to move_group, on this RPi
-        if _flag(context, 'arm_commander'):
+        if moveit_found and _flag(context, 'arm_commander'):     # its services need move_group
             actions.append(Node(package='agrobot_bringup', executable='arm_commander.py', name='arm_commander',
                                 output='log'))
     # ---- arm camera -> /camera/image_raw/compressed (cores 2-3: the detector runs on the PC now) ----
@@ -226,7 +228,7 @@ def launch_setup(context, *args, **kwargs):
                for k in ('device', 'width', 'height', 'fps', 'calibration', 'v4l2_ctls')}
         actions.append(Node(
             package='agrobot_vegetable_scanner', executable='camera_node.py', name='camera', output='screen',
-            prefix=f"taskset -c {LaunchConfiguration('camera_cpus').perform(context)}",
+            prefix=(f"taskset -c {cpus}" if (cpus := LaunchConfiguration('camera_cpus').perform(context).strip()) else ''),   # '' = any core
             parameters=[{'source': cam['device'], 'width': int(cam['width']), 'height': int(cam['height']),
                          'fps': float(cam['fps']), 'calibration': cam['calibration'],
                          'v4l2_ctls': cam['v4l2_ctls']}]))

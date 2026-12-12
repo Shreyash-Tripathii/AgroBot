@@ -180,6 +180,7 @@ hardware_interface::CallbackReturn BNO085SensorInterface::on_activate(
   for (auto & v : values_) {
     v.fill(kNaN);
   }
+  initialised_ = false;   // a reactivation must run the sensor set-up again, not read a closed bus
   running_ = true;
   thread_ = std::thread(&BNO085SensorInterface::reader_loop, this);
   // Never fail activation because the IMU is missing: the drive hardware must still come

@@ -68,6 +68,7 @@ class LidarManager(Node):
         self.create_timer(1.0, self._tick, callback_group=cb)
 
         self.lock = threading.RLock()
+        self.op_lock = threading.RLock()   # one start / stop / restart service call at a time
         self.state, self.detail = 'stopped', ''
         self.proc, self.thread = None, None
         self.stop_requested = False
@@ -152,8 +153,8 @@ class LidarManager(Node):
         self._set('stopped')
         return True, 'stopped'
 
-    def _kill(self, sig):
-        p = self.proc
+    def _kill(self, sig, p=None):
+        p = p or self.proc          # the delayed kill after a driver crash passes its own process, never a restarted one
         if p and p.poll() is None:
             try:
                 os.killpg(os.getpgid(p.pid), sig)
@@ -165,15 +166,17 @@ class LidarManager(Node):
                    RCUTILS_COLORIZED_OUTPUT='0')
         self._note('launching: ' + ' '.join(self.cmd))
         try:
-            self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                         bufsize=1, start_new_session=True, errors='replace', env=env)
+            proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    bufsize=1, start_new_session=True, errors='replace', env=env)
+            with self.lock:
+                self.proc = proc
         except OSError as e:
             self.last_error = str(e)
             self._set('crashed', f'cannot start: {e}')
             return
         t0 = self.started_at = time.monotonic()
         died = False
-        for raw in self.proc.stdout:
+        for raw in proc.stdout:
             line = ANSI.sub('', raw.rstrip())
             if not line:
                 continue
@@ -187,8 +190,8 @@ class LidarManager(Node):
             if self.died_regex.search(line) and not died and not self.stop_requested:
                 died = True                           # driver died: end the launch so a relaunch starts clean
                 self._set('crashed', 'sllidar_node died (see log)')
-                threading.Timer(1.0, self._kill, args=(signal.SIGINT,)).start()
-        rc = self.proc.wait()
+                threading.Timer(1.0, self._kill, args=(signal.SIGINT, proc)).start()
+        rc = proc.wait()
         self.last_exit = rc
         if self.stop_requested:
             self._note(f'launch stopped (exit code {rc})')
@@ -199,16 +202,19 @@ class LidarManager(Node):
 
     # ------------------------------------------------------------------ services
     def _svc_start(self, req, res):
-        res.success, res.message = self.start()
+        with self.op_lock:
+            res.success, res.message = self.start()
         return res
 
     def _svc_stop(self, req, res):
-        res.success, res.message = self.stop()
+        with self.op_lock:
+            res.success, res.message = self.stop()
         return res
 
     def _svc_restart(self, req, res):
-        self.stop()
-        res.success, res.message = self.start()
+        with self.op_lock:         # two restarts at once would stop / start each other's launch
+            self.stop()
+            res.success, res.message = self.start()
         return res
 
     def shutdown(self):

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <stdexcept>
 #include <fstream>
 #include <random>
 #include <string>
@@ -32,6 +33,15 @@ ScanPoints sim(const LikelihoodField & f, const Pose2 & p, int beams = 1080, dou
 
 double angDiff(double a, double b) {return std::abs(wrapAngle(a - b));}
 }  // namespace
+
+TEST(Field, RejectsABadMapOrSigma)
+{
+  const int8_t cell = 0;
+  LikelihoodField f;
+  EXPECT_THROW(f.build(0, 5, 0.05, 0, 0, &cell, 0.1, 0.5), std::invalid_argument);
+  EXPECT_THROW(f.build(5, 5, 0.0, 0, 0, &cell, 0.1, 0.5), std::invalid_argument);
+  EXPECT_THROW(f.build(5, 5, 0.05, 0, 0, &cell, 0.0, 0.5), std::invalid_argument);
+}
 
 TEST(Pose, ComposeInverse)
 {

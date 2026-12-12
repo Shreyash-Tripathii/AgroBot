@@ -88,7 +88,8 @@ class AutonomyManager(Node):
         self.create_service(Trigger, '/autonomy_manager/stop', self._svc_stop, callback_group=cb)
         self.create_timer(1.0, self._tick, callback_group=cb)
 
-        self.lock = threading.RLock()
+        self.lock = threading.RLock()      # state shared with the reader thread and the timers
+        self.op_lock = threading.RLock()   # one start / stop at a time (start() stops the old launch first)
         self.state, self.detail, self.mode = 'stopped', '', 'none'
         self.proc = None
         self.thread = None
@@ -145,6 +146,10 @@ class AutonomyManager(Node):
 
     # ------------------------------------------------------------------ process control
     def start(self, mode):
+        with self.op_lock:
+            return self._start(mode)
+
+    def _start(self, mode):
         if self.state in ('starting', 'running', 'stopping'):
             self._note(f'switching {self.mode} -> {mode}: shutting the current launch down first')
             self.stop()
@@ -171,7 +176,11 @@ class AutonomyManager(Node):
             map_name = self.get_parameter('map_name').value
             if map_name:
                 args.append(f'map_name:={map_name}')
-            args += shlex.split(self.get_parameter('extra_args').value or '')
+            try:
+                args += shlex.split(self.get_parameter('extra_args').value or '')
+            except ValueError as e:
+                self._note(f'bad extra_args: {e}', Log.ERROR)
+                return False, f'bad extra_args: {e}'
             self._note('starting: ' + ' '.join(args))
             try:
                 self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -214,20 +223,25 @@ class AutonomyManager(Node):
         """One last 'stopped' (STALE) status for every node so the Foxglove panels do not show old data."""
         arr = DiagnosticArray()
         arr.header.stamp = self.get_clock().now().to_msg()
-        for fqn in sorted(self.seen):
-            for hw in ('nav_launch', 'nav_lifecycle'):
-                if hw == 'nav_lifecycle' and fqn not in self.lc_clients:
-                    continue
-                arr.status.append(DiagnosticStatus(level=DiagnosticStatus.STALE, name=fqn, hardware_id=hw,
-                                                   message='stopped'))
+        with self.lock:
+            for fqn in sorted(self.seen):
+                for hw in ('nav_launch', 'nav_lifecycle'):
+                    if hw == 'nav_lifecycle' and fqn not in self.lc_clients:
+                        continue
+                    arr.status.append(DiagnosticStatus(level=DiagnosticStatus.STALE, name=fqn, hardware_id=hw,
+                                                       message='stopped'))
+            self.seen.clear()
+            self.lc_clients.clear()
+            self.lifecycle.clear()
+            self.pending.clear()
         if arr.status:
             self.diag_pub.publish(arr)
-        self.seen.clear()
-        self.lc_clients.clear()
-        self.lifecycle.clear()
-        self.pending.clear()
 
     def stop(self):
+        with self.op_lock:
+            return self._stop()
+
+    def _stop(self):
         with self.lock:
             p, t = self.proc, self.thread
             if not p or p.poll() is not None:
@@ -254,6 +268,10 @@ class AutonomyManager(Node):
 
     # ------------------------------------------------------------------ monitoring
     def _tick(self):
+        with self.lock:
+            self._tick_locked()
+
+    def _tick_locked(self):
         now = time.monotonic()
         running = self.state in ('starting', 'running', 'stopping')
         if running:

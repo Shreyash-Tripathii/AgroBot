@@ -35,6 +35,7 @@ from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from rcl_interfaces.msg import Parameter as ParamMsg
 from rcl_interfaces.msg import ParameterType, ParameterValue
 from rcl_interfaces.srv import GetParameters, SetParameters
+from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
@@ -201,7 +202,7 @@ def count(db: str, after_id: int) -> dict:
 
 
 def main() -> int:
-    rclpy.init()
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # Ctrl-C reaches the KeyboardInterrupt cleanup below
     nav = BasicNavigator("row_scan_mission")
     p = nav.declare_parameter
     row_length = float(p("row_length", 0.0).value)

@@ -10,6 +10,8 @@
 #ifndef AGROBOT_CONTROLLERS__YAW_HEADING_CONTROLLER_HPP_
 #define AGROBOT_CONTROLLERS__YAW_HEADING_CONTROLLER_HPP_
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -51,7 +53,7 @@ private:
   {
     double vx{0.0};
     double wz{0.0};
-    double stamp_s{-1.0e9};  // arrival time; far in the past = "no command yet"
+    uint64_t seq{0};  // arrival counter; 0 = "no command yet". The timeout is measured with the update() clock, not now()
   };
 
   void write_output(double vx, double wz);
@@ -69,6 +71,9 @@ private:
 
   // input
   realtime_tools::RealtimeBuffer<Cmd> cmd_buffer_;
+  std::atomic<uint64_t> cmd_count_{0};
+  uint64_t last_seq_{0};       // update thread only
+  double seen_time_s_{0.0};    // update() time at which last_seq_ was first seen
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr twist_sub_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr twist_stamped_sub_;
 

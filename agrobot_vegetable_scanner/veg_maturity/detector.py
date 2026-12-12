@@ -138,7 +138,7 @@ class _OnnxYoloRunner:
         if preds.ndim == 3:
             preds = preds[0]
 
-        if self.end2end or (preds.ndim == 2 and preds.shape[1] == 6 + nm and len(self.names) > 2):
+        if self.end2end or (preds.ndim == 2 and preds.shape[1] == 6 + nm and preds.shape[0] > preds.shape[1]):
             # End-to-end head (e.g. YOLOE-26 / YOLO26): [x1, y1, x2, y2, score, cls_id, mask_coeffs...]
             if preds.shape[1] < 6:
                 return []

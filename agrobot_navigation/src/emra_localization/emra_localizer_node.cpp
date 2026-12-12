@@ -152,6 +152,10 @@ protected:
     lp_.window_xy = f("track.window_xy"); lp_.window_th = f("track.window_th"); lp_.pop = i("track.pop");
     lp_.iters = i("track.iters"); lp_.prior_weight = f("track.prior_weight");
     lp_.prior_sigma_xy = f("track.prior_sigma_xy"); lp_.prior_sigma_th = f("track.prior_sigma_th");
+    if (!(sigma_ > 0.0 && max_field_dist_ > 0.0 && lp_.prior_sigma_xy > 0.0 && lp_.prior_sigma_th > 0.0)) {
+      RCLCPP_ERROR(get_logger(), "sigma_hit, max_field_dist and track.prior_sigma_* must be > 0");
+      return CallbackReturn::FAILURE;
+    }
     upd_d_ = f("track.update_min_d"); upd_a_ = f("track.update_min_a"); upd_t_ = f("track.update_max_interval_s");
     gate_xy_ = f("track.gate_xy"); gate_th_ = f("track.gate_th");
     loc::LossParams loss;
@@ -229,6 +233,13 @@ private:
   void onMap(const nav_msgs::msg::OccupancyGrid::SharedPtr m)
   {
     const auto t0 = std::chrono::steady_clock::now();
+    if (m->info.width == 0 || m->info.height == 0 || !(m->info.resolution > 0.0) ||
+      m->data.size() != static_cast<size_t>(m->info.width) * m->info.height)
+    {
+      RCLCPP_ERROR(get_logger(), "ignoring a bad map: %ux%u @ %.3f m with %zu cells", m->info.width, m->info.height,
+        m->info.resolution, m->data.size());
+      return;
+    }
     field_.build(static_cast<int>(m->info.width), static_cast<int>(m->info.height), m->info.resolution,
       m->info.origin.position.x, m->info.origin.position.y, m->data.data(), sigma_, max_field_dist_);
     RCLCPP_INFO(get_logger(), "map %ux%u @ %.3f m: likelihood field built in %.0f ms", m->info.width,

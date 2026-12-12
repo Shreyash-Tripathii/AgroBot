@@ -6,11 +6,13 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 
+from agrobot_navigation.paths import workspace_root
+
 
 def source_maps_dir(pkg_name: str = 'agrobot_navigation') -> str:
     """maps/ of the package in the workspace source tree (backup copies ignored); not created."""
     share_dir = get_package_share_directory(pkg_name)
-    ws_root = os.path.abspath(os.path.join(share_dir, '..', '..', '..', '..'))
+    ws_root = workspace_root()      # $AGROBOT_WS, else the install prefix's workspace
     src_candidates = [p for p in glob.glob(os.path.join(ws_root, 'src', '**', pkg_name), recursive=True)
                       if 'backup' not in p.lower()]
     if src_candidates:

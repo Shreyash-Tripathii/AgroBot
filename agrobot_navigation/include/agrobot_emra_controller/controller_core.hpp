@@ -73,11 +73,11 @@ struct CoreStats
 /// The real motors stall and slip below a certain speed. A command to drive forward slower than `min_speed` is raised
 /// to it, the turn rate with it so the arc stays the same (less if that would exceed `max_w`). Left alone: standing,
 /// turning on the spot, reversing, and a speed cap in force below `min_speed`. A speed cap under 1 cm/s is the crop
-/// scanner pausing the base: that becomes a full stop, because the core never plans below 0.04 m/s. min_speed 0 = off.
+/// scanner pausing the base: that becomes a full stop, because the core never plans below 0.04 m/s. min_speed 0 = no minimum (the pause still stops).
 inline void applyMinDriveSpeed(double & v, double & w, double min_speed, double speed_cap, double max_w)
 {
+  if (speed_cap < 0.01) {v = 0.0; w = 0.0; return;}   // also with min_speed 0 (sim): the pause must stop the base
   if (min_speed <= 0.0) {return;}
-  if (speed_cap < 0.01) {v = 0.0; w = 0.0; return;}
   if (v < 0.01 || v >= min_speed || speed_cap < min_speed) {return;}
   double k = min_speed / v;
   if (std::abs(w) * k > max_w) {k = std::max(1.0, max_w / std::abs(w));}

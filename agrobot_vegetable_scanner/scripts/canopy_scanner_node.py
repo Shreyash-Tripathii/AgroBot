@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 from dataclasses import fields
 
 import cv2
@@ -33,6 +34,7 @@ from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, CompressedImage, JointState
@@ -371,7 +373,8 @@ class ScannerNode(Node):
 
 
 def main() -> None:
-    rclpy.init()
+    # no rclpy SIGINT handler: it would shut the context down before `finally`, and the release below could not be sent
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = ScannerNode()
     try:
         rclpy.spin(node)
@@ -383,6 +386,7 @@ def main() -> None:
     finally:
         if rclpy.ok():
             node._send_limit(0.0)        # never leave the base stopped or capped behind
+            time.sleep(0.2)              # let the message leave before the node goes away
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

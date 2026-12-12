@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
+#include "agrobot_emra_smoother/bspline.hpp"
 #include "agrobot_emra_smoother/path_validator.hpp"
 #include "agrobot_emra_smoother/smooth_core.hpp"
 
@@ -53,6 +55,15 @@ double bending(const std::vector<Vec2> & d)
   return b;
 }
 }  // namespace
+
+TEST(BSpline, RejectsSizesTheOptimiserCannotHold)
+{
+  using agrobot_emra_smoother::BSplineBasis;
+  EXPECT_THROW(BSplineBasis(3, 10), std::invalid_argument);
+  EXPECT_THROW(BSplineBasis(41, 10), std::invalid_argument);
+  EXPECT_THROW(BSplineBasis(10, 1), std::invalid_argument);
+  EXPECT_NO_THROW(BSplineBasis(10, 50));
+}
 
 TEST(Smoother, MakesAGridPathSmoothAndKeepsItValid)
 {

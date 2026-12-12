@@ -22,7 +22,7 @@ void ControllerCore::setParams(const CoreParams & p)
   p_ = p;
   p_.num_knots = std::clamp(p_.num_knots, 2, kMaxKnots);
   p_.rollout_dt = std::max(0.02, p_.rollout_dt);
-  p_.horizon_s = std::min(p_.horizon_s, p_.rollout_dt * kMaxSteps);
+  p_.horizon_s = std::clamp(p_.horizon_s, p_.rollout_dt, p_.rollout_dt * kMaxSteps);   // never 0: it divides below
   // Rectangle (with padding, like the Nav2 footprint) covered by three equal circles at -c, 0, +c on the x axis.
   // c = 2/3 hx balances the two worst points (the corner and the gap between neighbouring circles), so the
   // circles overshoot the sides by only ~1 cm (the old r = W/2 + 3 cm was ~2 cm stricter than the Nav2 footprint).

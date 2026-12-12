@@ -46,7 +46,7 @@ agrobot_bringup/
 ├── launch/      hardware  telemetry  laser  pc_link  foxglove  rviz  teleop
 ├── scripts/     lidar_manager.py  telemetry_monitor.py  arm_commander.py  autonomy_manager.py  generate_layouts.py  spin_test.py
 ├── config/      controllers.yaml  ekf.yaml  laser_filter.yaml  pc_link_bridge.yaml  ps4.config.yaml   dds/ (CycloneDDS templates, PC-link env)   system/ (netplan, chrony)
-├── service/     install_service.sh  agrobot_ctl.sh  agrobot_env.sh  agrobot_hardware_run.sh  agrobot_telemetry_run.sh
+├── service/     install_service.sh  setup_dds.sh  agrobot_ctl.sh  agrobot_env.sh  agrobot_hardware_run.sh  agrobot_telemetry_run.sh
 │                agrobot.service.in  ultra-send.service  ultra-recv.service  README.md
 ├── foxglove/    layouts/ (4 JSON)   extension/ (Arm Planner panel: src/, package.json ...)
 ├── rviz/        agrobot_telemetry.rviz
@@ -66,7 +66,7 @@ agrobot_bringup/
 | `pc_link.launch.py` | `domain_bridge` between the robot's ROS domain and the PC's (`pc_domain`, 77) for the topics in `config/pc_link_bridge.yaml`. Started by `hardware.launch.py` (`pc_link:=true`); alone: `ros2 launch agrobot_bringup pc_link.launch.py [robot_domain:=0] [pc_domain:=77]`. |
 | `foxglove.launch.py` | Foxglove bridge + telemetry monitor + arm commander + autonomy manager on one machine (the PC in simulation, or any machine in the robot's domain). Arguments: `sim`, `port`, `address`, `monitor`, `temp_warn_c` (80), `temp_error_c` (90), `arm_commander`, `autonomy_manager`, `autonomy_args`, `stack`, `studio` (open Foxglove Studio). |
 | `rviz.launch.py` | The one RViz window for sim and robot (formerly `agrobot_telemetry telemetry.launch.py`): map, scan, costmaps, plans, arm camera, robot + arm, the Nav2 panel and MoveIt MotionPlanning. Arguments: `sim`, `voxel_view` (also show the 3D voxel map displays). View-only: the robot side runs everything else. |
-| `teleop.launch.py` | `joy` + `teleop_twist_joy` with `config/ps4.config.yaml` (`joy:=true`, `joy_device_id`) or keyboard teleop in an `xterm` (`joy:=false`, `keyboard_prefix`). Publishes `/cmd_vel`. |
+| `teleop.launch.py` | `joy` + `teleop_twist_joy` with `config/ps4.config.yaml` (`joy:=true`, `joy_device_id`) or keyboard teleop in an `xterm` (`joy:=false`, `keyboard_prefix`). Publishes plain `Twist` on `/cmd_vel` (the heading controller's `input_stamped: false`). |
 
 ### `scripts/` (installed to `lib/agrobot_bringup`; run through the launch files)
 

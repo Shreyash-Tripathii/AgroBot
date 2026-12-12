@@ -8,7 +8,9 @@ confirmed once obs_count >= confirm_count.
 from __future__ import annotations
 
 import math
+import functools
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass
 
@@ -50,10 +52,20 @@ class Record:
     needs_review: int = 0
 
 
+def _locked(fn):
+    """One thread at a time: the node's callbacks share one sqlite connection (check_same_thread=False)."""
+    @functools.wraps(fn)
+    def wrapper(self, *a, **k):
+        with self._lock:
+            return fn(self, *a, **k)
+    return wrapper
+
+
 class CropRegistry:
     def __init__(self, path: str, radius: float = 0.12, confirm_count: int = 3):
         self.radius = radius
         self.confirm_count = confirm_count
+        self._lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.executescript(SCHEMA)
         if "needs_review" not in [r[1] for r in self.db.execute("PRAGMA table_info(vegetables)")]:
@@ -65,6 +77,7 @@ class CropRegistry:
         row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return row[0] if row else default
 
+    @_locked
     def nearest(self, x: float, y: float, z: float) -> tuple[Record, float] | None:
         """Closest record within the merge radius (bounding-box prefilter, then exact distance)."""
         r = self.radius
@@ -79,6 +92,7 @@ class CropRegistry:
                 best = (rec, d)
         return best
 
+    @_locked
     def observe(self, veg_type: str, maturity: str, confidence: float, x: float, y: float, z: float,
                 stamp: float | None = None) -> tuple[Record, bool, bool]:
         """Merge one observation. Returns (record, is_new, label_improved): label_improved = save a snapshot."""
@@ -108,6 +122,7 @@ class CropRegistry:
         self.db.commit()
         return self.get(rec.id), False, better
 
+    @_locked
     def absorb_satellites(self, now: float, settle_s: float = 5.0, factor: float = 1.5,
                           ratio: float = 0.2) -> list[tuple[int, int]]:
         """Fold weak clusters into a strong neighbour: a record with < ratio x the observations of another record
@@ -135,7 +150,7 @@ class CropRegistry:
                                 "last_seen = ? WHERE id = ?", (*pos, n, int(n >= self.confirm_count),
                                                                 max(big.last_seen, small.last_seen), big.id))
                 if small.confidence > big.confidence:
-                    self.db.execute("UPDATE vegetables SET veg_type = ?, maturity = ?, confidence = ?, image_path = ? "
+                    self.db.execute("UPDATE vegetables SET veg_type = ?, maturity = ?, confidence = ?, image_path = COALESCE(?, image_path) "
                                     "WHERE id = ?", (small.veg_type, small.maturity, small.confidence,
                                                      small.image_path, big.id))
                 self.db.execute("DELETE FROM vegetables WHERE id = ?", (small.id,))
@@ -146,6 +161,7 @@ class CropRegistry:
             self.db.commit()
         return merged
 
+    @_locked
     def flag_for_review(self, x: float, y: float, z: float, stamp: float, radius_factor: float = 1.5) -> Record:
         """The scanner could not verify the vegetable at (x, y, z) (occluded): flag the nearest record within
         radius_factor x radius, or add an unconfirmed placeholder so it is not forgotten."""
@@ -165,21 +181,26 @@ class CropRegistry:
         self.db.commit()
         return self.get(cur.lastrowid)
 
+    @_locked
     def set_reviewed(self, rec_id: int, needs_review: bool) -> None:
         self.db.execute("UPDATE vegetables SET needs_review = ? WHERE id = ?", (int(needs_review), rec_id))
         self.db.commit()
 
+    @_locked
     def set_image(self, rec_id: int, path: str) -> None:
         self.db.execute("UPDATE vegetables SET image_path = ? WHERE id = ?", (path, rec_id))
         self.db.commit()
 
+    @_locked
     def get(self, rec_id: int) -> Record:
         return Record(*self.db.execute(f"SELECT {', '.join(COLUMNS)} FROM vegetables WHERE id = ?",
                                        (rec_id,)).fetchone())
 
+    @_locked
     def all(self, confirmed_only: bool = False) -> list[Record]:
         q = f"SELECT {', '.join(COLUMNS)} FROM vegetables" + (" WHERE confirmed = 1" if confirmed_only else "")
         return [Record(*row) for row in self.db.execute(q + " ORDER BY id").fetchall()]
 
+    @_locked
     def close(self) -> None:
         self.db.close()

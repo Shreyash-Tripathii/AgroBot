@@ -1,6 +1,7 @@
 #include "agrobot_emra_smoother/bspline.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace agrobot_emra_smoother
 {
@@ -43,6 +44,8 @@ void derivative(
 BSplineBasis::BSplineBasis(int n_ctrl, int n_samples)
 : n(n_ctrl), m(n_samples)
 {
+  // cubic basis needs >= 4 control points and 2 samples; the callers keep their control points in arrays of 40
+  if (n_ctrl < 4 || n_ctrl > 40 || n_samples < 2) {throw std::invalid_argument("BSplineBasis: bad size");}
   const int p = 3;
   umax = static_cast<double>(n - p);
   du = umax / (m - 1);

@@ -203,9 +203,9 @@ def launch_setup(context, *args, **kwargs):
         with open(slam_params_path, encoding='utf-8') as fh:
             slam_cfg = yaml.safe_load(fh)
         slam_cfg['slam_toolbox']['ros__parameters']['do_loop_closing'] = False
-        with tempfile.NamedTemporaryFile('w', suffix='.yaml', prefix='slam_no_loop_', delete=False) as fh:
+        slam_params_path = os.path.join(tempfile.gettempdir(), f'slam_no_loop_{os.getuid()}.yaml')   # one file, not one per launch
+        with open(slam_params_path, 'w', encoding='utf-8') as fh:
             yaml.safe_dump(slam_cfg, fh)
-        slam_params_path = fh.name
 
     actions = []
 
@@ -248,6 +248,8 @@ def launch_setup(context, *args, **kwargs):
         if record:
             # 3D survey beside the map: <name>_3d/{bag, params, survey_info.yaml}; build it with build_voxel_map.py
             sdir = os.path.join(maps_dir, clean_name + '_3d')
+            if os.path.exists(os.path.join(sdir, 'bag')):     # ros2 bag record refuses an existing folder: keep the old one
+                os.rename(os.path.join(sdir, 'bag'), os.path.join(sdir, 'bag_' + datetime.now().strftime('%Y%m%d_%H%M%S')))
             os.makedirs(os.path.join(sdir, 'params'), exist_ok=True)
             shutil.copy(slam_params_path, os.path.join(sdir, 'params', 'slam_toolbox_params.yaml'))
             for p in [x for x in nav2_files if isinstance(x, str)]:

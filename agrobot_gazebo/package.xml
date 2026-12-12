@@ -19,7 +19,7 @@
   <exec_depend condition="$AGROBOT_ROLE != 'rpi'">ros_gz_bridge</exec_depend>
   <exec_depend condition="$AGROBOT_ROLE != 'rpi'">ros_gz_image</exec_depend>
   <exec_depend condition="$AGROBOT_ROLE != 'rpi'">gz_ros2_control</exec_depend>
-  <exec_depend condition="$AGROBOT_ROLE != 'rpi'">joint_state_publisher_gui</exec_depend>
+  <exec_depend>xacro</exec_depend>
 
   <!-- same stack as the robot -->
   <exec_depend>controller_manager</exec_depend>

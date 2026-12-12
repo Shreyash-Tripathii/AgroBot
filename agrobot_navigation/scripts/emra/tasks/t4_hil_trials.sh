@@ -50,7 +50,7 @@ for c in $( [ "$CTRL" = both ] && echo "dwb emra" || echo "$CTRL" ); do
   python3 "$PKG/run_trials.py" --controller "$c" --out "$RUN/$c" --repeats "$REP" --goals "$GOALS" --ref-speed 0.5 --remote "$PIU" 2>&1 | tee -a "$RUN/$c/trials.log"
   RC=${PIPESTATUS[0]}
   rsh 'echo "temp_mC=$(cat /sys/class/thermal/thermal_zone0/temp) $(uptime) throttled=$(vcgencmd get_throttled 2>/dev/null)"' | tee "$RUN/$c/pi_status_after.txt"
-  scp -q "$PIU:hil_run/nav_$c.log" "$RUN/nav_$c.log"
+  scp -q "$PIU:ros2_ws/data/hil_run/nav_$c.log" "$RUN/nav_$c.log"
   rsh "kill -INT -- -\$(cat ~/ros2_ws/data/hil_run/nav.pid) 2>/dev/null; sleep 4; kill -KILL -- -\$(cat ~/ros2_ws/data/hil_run/nav.pid) 2>/dev/null; source ~/$PIPKG/tasks/lib.sh; nav_cleanup" >/dev/null 2>&1
   [ "$RC" = 0 ] || { say "ERROR: the trial runner for $c failed (see above)"; cleanup_all; exit 1; }
 done

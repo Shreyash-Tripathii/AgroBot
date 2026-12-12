@@ -483,8 +483,13 @@ static void processRx() {
 
         const uint8_t* payload = &rx_buf[pos + 3];
         if (type == 0x01) {
-            memcpy(latest_vel, payload, 16);
-            got_vel = true;
+            float v[4];
+            memcpy(v, payload, 16);
+            // a NaN here would reach ledcWrite() as a garbage PWM value: drop the whole frame (the watchdog still runs)
+            if (isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]) && isfinite(v[3])) {
+                memcpy(latest_vel, v, 16);
+                got_vel = true;
+            }
         } else if (type == 0x02) {
             uint8_t motor_id = payload[0];
             if (motor_id < 4) {

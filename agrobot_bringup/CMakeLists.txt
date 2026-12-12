@@ -18,7 +18,7 @@ install(DIRECTORY
 # Foxglove: layouts + extension sources (not the npm build products)
 install(DIRECTORY foxglove/layouts DESTINATION share/${PROJECT_NAME}/foxglove)
 install(DIRECTORY foxglove/extension/src DESTINATION share/${PROJECT_NAME}/foxglove/extension)
-install(FILES foxglove/extension/package.json foxglove/extension/tsconfig.json
+install(FILES foxglove/extension/package.json foxglove/extension/package-lock.json foxglove/extension/tsconfig.json
   foxglove/extension/README.md foxglove/extension/CHANGELOG.md foxglove/extension/.gitignore
   DESTINATION share/${PROJECT_NAME}/foxglove/extension)
 

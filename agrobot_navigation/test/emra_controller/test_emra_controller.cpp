@@ -343,6 +343,10 @@ TEST(MinDriveSpeed, RaisesSlowDrivingButNeverAStopATurnOrAPause)
   EXPECT_EQ(run(0.0, 0.3, 0.2)[1], 0.3);
   EXPECT_EQ(run(0.04, 0.05, 0.001)[0], 0.0);              // paused by the scanner's speed limit: full stop
   EXPECT_EQ(run(0.04, 0.05, 0.001)[1], 0.0);
+  double v0 = 0.04, w0 = 0.05;                           // the pause also stops when there is no minimum speed (sim)
+  applyMinDriveSpeed(v0, w0, 0.0, 0.001, 1.0);
+  EXPECT_EQ(v0, 0.0);
+  EXPECT_EQ(w0, 0.0);
   EXPECT_EQ(run(0.03, 0.0, 0.07)[0], 0.03);               // a real limit below the minimum is respected
   EXPECT_EQ(run(-0.05, 0.0, 0.2)[0], -0.05);              // reversing
   EXPECT_EQ(run(0.15, 0.1, 0.2)[0], 0.15);                // already fast enough

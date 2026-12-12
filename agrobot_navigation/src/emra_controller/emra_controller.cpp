@@ -281,7 +281,7 @@ geometry_msgs::msg::TwistStamped EmraController::computeVelocityCommands(
   if (aligning_) {
     double w = std::clamp(rotate_gain_ * yaw_err, -rotate_max_w_, rotate_max_w_);
     if (std::abs(w) < 0.12 && std::abs(yaw_err) > 0.04) {w = std::copysign(0.12, yaw_err);}
-    cmd.twist.angular.z = w;
+    cmd.twist.angular.z = (speed_limit_ > 0.0 && speed_limit_ < 0.01) ? 0.0 : w;   // scanner pause holds the turn too
     return cmd;
   }
 
@@ -338,7 +338,8 @@ geometry_msgs::msg::TwistStamped EmraController::computeVelocityCommands(
   // instead of waiting for the 10 s progress checker.
   const double now_s = steadySeconds();
   // waiting for a moving obstacle to pass is not a stall
-  const bool waiting = std::any_of(moving.begin(), moving.end(), [&](const MovingObstacle & o) {
+  const bool paused = speed_limit_ > 0.0 && speed_limit_ < 0.01;   // the crop scanner holds the base: not a stall
+  const bool waiting = paused || std::any_of(moving.begin(), moving.end(), [&](const MovingObstacle & o) {
       return std::hypot(o.x - pose.pose.position.x, o.y - pose.pose.position.y) < dyn_hold_stall_m_;});
   if (std::abs(out.v) < 0.01 && std::abs(out.w) < 0.03 && remaining > 1.5 * xy_tol && !waiting) {
     if (stall_since_ < 0.0) {stall_since_ = now_s;}

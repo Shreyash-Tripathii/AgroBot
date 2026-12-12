@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Export a YOLO / YOLOE model to a lightweight ONNX file ready for Raspberry Pi 4B."""
 
 from __future__ import annotations

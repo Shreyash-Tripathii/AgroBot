@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 #include "agrobot_emra_controller/local_grid.hpp"
 
@@ -83,6 +84,9 @@ void LikelihoodField::build(
   int width, int height, double resolution, double origin_x, double origin_y, const int8_t * data,
   double sigma, double max_dist, int occ_thr, int free_thr)
 {
+  if (width <= 0 || height <= 0 || !(resolution > 0.0) || !(sigma > 0.0)) {
+    throw std::invalid_argument("LikelihoodField::build: bad map size, resolution or sigma");
+  }
   w = width; h = height; res = resolution; ox = origin_x; oy = origin_y;
   const size_t n = static_cast<size_t>(w) * h;
   std::vector<uint8_t> cost(n, 0);

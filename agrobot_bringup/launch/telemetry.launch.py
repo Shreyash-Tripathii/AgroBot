@@ -51,12 +51,17 @@ def _autonomy(context):
         return []
     emra = LaunchConfiguration('stack').perform(context).strip().lower() == 'emra'
     launch_file = 'autonomy_emra.launch.py' if emra else 'autonomy.launch.py'
-    return [_include('agrobot_navigation', launch_file, {
+    args = {
         'mode': 'mapping' if mode == 'explore' else mode,
         'explore': 'true' if mode == 'explore' else 'false',
         'map_name': LaunchConfiguration('map_name'),
         'controller': 'emra' if emra else 'dwb',
-    })]
+    }
+    for tok in LaunchConfiguration('autonomy_args').perform(context).split():   # 'key:=value ...', like the Foxglove buttons
+        key, sep, val = tok.partition(':=')
+        if sep:
+            args[key] = val
+    return [_include('agrobot_navigation', launch_file, args)]
 
 
 def generate_launch_description():

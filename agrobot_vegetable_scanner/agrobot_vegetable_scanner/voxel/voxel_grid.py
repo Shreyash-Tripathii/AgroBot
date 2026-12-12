@@ -187,4 +187,6 @@ def bounds_from_depths(frames, K, margin: float = 0.15, stride: int = 8, max_ran
         pw = p @ f.pose[:3, :3].T + f.pose[:3, 3]
         lo, hi = np.minimum(lo, pw.min(axis=0)), np.maximum(hi, pw.max(axis=0))
         lo, hi = np.minimum(lo, f.pose[:3, 3]), np.maximum(hi, f.pose[:3, 3])
+    if not (np.isfinite(lo).all() and np.isfinite(hi).all()):
+        raise ValueError('bounds_from_depths: no valid depth or lidar points in any keyframe')
     return lo - margin, hi + margin

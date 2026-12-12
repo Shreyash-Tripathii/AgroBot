@@ -119,6 +119,7 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
   };
 
   // ------------------------------------------------------------------ IK while dragging
+  let ikTimer: ReturnType<typeof setTimeout> | undefined;
   let ikBusy = false;
   let ikPending: THREE.Vector3 | undefined;
   let lastIk = 0;
@@ -177,7 +178,7 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
       if (ikPending) {
         const p = ikPending;
         ikPending = undefined;
-        setTimeout(() => void runIk(p), Math.max(0, IK_PERIOD_MS - (performance.now() - lastIk)));
+        ikTimer = setTimeout(() => void runIk(p), Math.max(0, IK_PERIOD_MS - (performance.now() - lastIk)));
       }
     }
   };
@@ -465,6 +466,7 @@ export function initArmPlannerPanel(context: PanelExtensionContext): () => void 
 
   return () => {
     disposed = true;
+    clearTimeout(ikTimer);
     stopAnimation();
     arm.dispose();
     void disposed;

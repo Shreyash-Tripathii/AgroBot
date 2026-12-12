@@ -55,8 +55,8 @@ obs_count, confirmed, image_path, last_seen, needs_review`; snapshots in `<data_
 
 ## How a fruit is located (`voxel/raycast.py`, `geometry.Locator`)
 5 rays through the detection box (centre + 4 points in its inner half) are cast into the voxel map. The box width gives
-a monocular distance estimate (`fruit_size` 7 cm: d = fx * 0.07 / width); each ray takes the surface it crosses
-**nearest** that estimate within [d/2, 1.25 d] (a ray that misses a fruit absent from the map would otherwise land on
+a monocular distance estimate (`fruit_size` 7 cm: d = fx * 0.07 / width); each ray takes the **first** surface it crosses
+within [d/2, 1.5 d] of that estimate (a ray that misses a fruit absent from the map would otherwise land on
 the stem / bed / soil behind it). The fruit centre is the median of those distances + `fruit_radius` (3.5 cm) along the
 centre ray. When no ray finds a fitting surface the size estimate alone places it (`size_fallback`; registry stat
 `size_only`). Legacy: without `voxel_map` the row planes (`row_planes`) are used.

@@ -27,7 +27,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import yaml
-from PIL import Image
+from PIL import Image, ImageDraw
 
 PKG = Path(__file__).resolve().parents[1]
 # capsicum colour -> (RGB, expected maturity stage of the colour pipeline)
@@ -315,7 +315,17 @@ def main() -> None:
         grid[max(0, h - j1):max(0, h - j0), max(0, i0):max(0, i1)] = 0
 
     for side in (1, -1):
-        fill(a.x0 + a.length / 2, side * a.bed_y, a.length, a.bed_width)
+        t = skew if side == 1 else 0.0                 # the left bed is tilted by --skew (as in the world)
+        if t == 0.0:
+            fill(a.x0 + a.length / 2, side * a.bed_y, a.length, a.bed_width)
+            continue
+        cx, cy = a.x0 + a.length / 2, side * a.bed_y + math.tan(t) * a.length / 2
+        hl, hw = a.length / math.cos(t) / 2, a.bed_width / 2
+        corners = [(cx + sx * hl * math.cos(t) - sy * hw * math.sin(t), cy + sx * hl * math.sin(t) + sy * hw * math.cos(t))
+                   for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        img = Image.fromarray(grid)
+        ImageDraw.Draw(img).polygon([((x - ox) / res, h - (y - oy) / res) for x, y in corners], fill=0)
+        grid[:] = np.asarray(img)
     for cx, cy, sx, sy in ((( xa + xb) / 2, half, xb - xa, 0.08), ((xa + xb) / 2, -half, xb - xa, 0.08),
                            (xa, 0, 0.08, 2 * half), (xb, 0, 0.08, 2 * half), (-0.9, 1.45, 0.5, 0.5),
                            (xb - 0.6, -1.4, 0.6, 0.6), (xb - 0.7, 1.35, 0.6, 0.6)):

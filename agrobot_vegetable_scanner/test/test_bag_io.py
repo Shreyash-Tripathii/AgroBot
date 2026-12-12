@@ -111,3 +111,16 @@ def test_matrix_quaternion_round_trip():
         q /= np.linalg.norm(q)
         R = quat_to_matrix(*q)
         assert np.allclose(quat_to_matrix(*matrix_to_quat(R)), R, atol=1e-9)
+
+
+def test_matrix_to_quat_round_trips_including_180_degrees():
+    import numpy as np
+    from agrobot_vegetable_scanner.voxel.bag_io import matrix_to_quat, quat_to_matrix
+    rng = np.random.default_rng(0)
+    axes = [(1, -1, 0), (1, 1, 0), (0, 1, -1), (1, 0, 0), (0, 0, 1)] + [tuple(rng.normal(size=3)) for _ in range(20)]
+    for ax in axes:
+        ax = np.asarray(ax, float) / np.linalg.norm(ax)
+        for ang in (0.0, 0.7, 2.5, np.pi):
+            q = (*(np.sin(ang / 2) * ax), np.cos(ang / 2))
+            R = quat_to_matrix(*q)
+            assert np.allclose(quat_to_matrix(*matrix_to_quat(R)), R, atol=1e-9)

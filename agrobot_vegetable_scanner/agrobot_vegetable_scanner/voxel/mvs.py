@@ -129,6 +129,8 @@ def estimate_depth(frames: list[Keyframe], i: int, K, neighbours: list[int], p: 
     dev = DEVICE
     ref = frames[i]
     h, w = ref.gray.shape
+    if not neighbours:                                   # nothing to match against: no depth for this frame
+        return np.full((h, w), np.nan, dtype=np.float32)
     fx, fy, cx, cy = K
     inv = torch.linspace(1.0 / p.d_max, 1.0 / p.d_min, p.planes, device=dev)             # inverse depth samples
     depths = 1.0 / inv                                                                    # D

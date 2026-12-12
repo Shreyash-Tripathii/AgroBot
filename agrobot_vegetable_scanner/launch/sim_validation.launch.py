@@ -91,7 +91,7 @@ def generate_launch_description():
                                 "/odometry/filtered", "/amcl_pose", "/scanner/state"], output="log")]),
         TimerAction(period=24.0, actions=[
             include("agrobot_vegetable_scanner", "scanner.launch.py", sim="true", data_dir=data_dir,
-                    scan_side="left")]),
+                    scan_side="left", voxel_map=LaunchConfiguration("voxel_map"))]),
         TimerAction(period=8.0, condition=IfCondition(LaunchConfiguration("foxglove")), actions=[
             Node(package="foxglove_bridge", executable="foxglove_bridge", name="foxglove_bridge", output="log",
                  parameters=[{"port": 8765, "address": "0.0.0.0", "use_sim_time": True}])]),

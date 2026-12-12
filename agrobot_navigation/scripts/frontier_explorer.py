@@ -56,6 +56,7 @@ class FrontierExplorer(Node):
         self.map_msg: OccupancyGrid = None
         self.blacklist = []  # list of (x, y) failed goals
         self.nav_in_progress = False
+        self.goal_seq = 0            # id of the goal in flight; answers for an older (timed-out) goal are ignored
         self.current_goal_xy = None
         self.goal_handle = None
         self.goal_sent_time_ns = 0
@@ -193,6 +194,7 @@ class FrontierExplorer(Node):
                     self.blacklist.append(self.current_goal_xy)
                 if self.goal_handle is not None:
                     self.goal_handle.cancel_goal_async()
+                self.goal_seq += 1
                 self.nav_in_progress = False
             return
 
@@ -226,6 +228,9 @@ class FrontierExplorer(Node):
         goal.pose.pose.orientation.w = math.cos(yaw * 0.5)
 
         self.current_goal_xy = (gx, gy)
+        self.goal_handle = None
+        self.goal_seq += 1
+        seq = self.goal_seq
         self.nav_in_progress = True
         self.goal_sent_time_ns = self.get_clock().now().nanoseconds
 
@@ -234,10 +239,14 @@ class FrontierExplorer(Node):
             f'remaining clusters={len(self.blacklist)} blacklisted]'
         )
         future = self.nav_client.send_goal_async(goal)
-        future.add_done_callback(self.goal_response_cb)
+        future.add_done_callback(lambda f: self.goal_response_cb(f, seq))
 
-    def goal_response_cb(self, future):
+    def goal_response_cb(self, future, seq):
         goal_handle = future.result()
+        if seq != self.goal_seq:          # the goal timed out before Nav2 answered: do not let it drive on
+            if goal_handle.accepted:
+                goal_handle.cancel_goal_async()
+            return
         if not goal_handle.accepted:
             self.get_logger().warn('Goal rejected by Nav2; blacklisting frontier.')
             if self.current_goal_xy:
@@ -247,9 +256,11 @@ class FrontierExplorer(Node):
 
         self.goal_handle = goal_handle
         res_future = goal_handle.get_result_async()
-        res_future.add_done_callback(self.goal_result_cb)
+        res_future.add_done_callback(lambda f: self.goal_result_cb(f, seq))
 
-    def goal_result_cb(self, future):
+    def goal_result_cb(self, future, seq):
+        if seq != self.goal_seq:          # result of a cancelled goal: it must not blacklist the current one
+            return
         status = future.result().status
         # STATUS_SUCCEEDED == 4
         if status != 4 and self.current_goal_xy:
@@ -265,10 +276,12 @@ class FrontierExplorer(Node):
     def finish_exploration(self):
         self.get_logger().info('=== Exploration complete! Saving map via /save_map_now ===')
         self.timer.cancel()
-        if self.save_client.wait_for_service(timeout_sec=5.0):
-            fut = self.save_client.call_async(Empty.Request())
-            rclpy.spin_until_future_complete(self, fut, timeout_sec=5.0)
-        self.finished = True
+        # no nested spin inside a timer callback: finish when the save answers (or after 10 s)
+        if self.save_client.service_is_ready():
+            self.save_client.call_async(Empty.Request()).add_done_callback(lambda _: setattr(self, 'finished', True))
+            self.create_timer(10.0, lambda: setattr(self, 'finished', True))
+        else:
+            self.finished = True
 
 
 def main(args=None):

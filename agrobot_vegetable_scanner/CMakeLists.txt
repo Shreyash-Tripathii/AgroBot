@@ -13,6 +13,7 @@ install(PROGRAMS
   scripts/camera_node.py
   scripts/check_camera_mount.py
   scripts/survey_push.sh
+  scripts/row_scan_split.sh
   scripts/process_survey.py
   scripts/canopy_scanner_node.py
   scripts/crop_registry_node.py

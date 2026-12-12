@@ -11,6 +11,7 @@
 
   <!-- other AgroBot packages -->
   <exec_depend>agrobot_hardware</exec_depend>
+  <exec_depend>xacro</exec_depend>
   <exec_depend>agrobot_description</exec_depend>
   <exec_depend>agrobot_navigation</exec_depend>
   <exec_depend>agrobot_vegetable_scanner</exec_depend>

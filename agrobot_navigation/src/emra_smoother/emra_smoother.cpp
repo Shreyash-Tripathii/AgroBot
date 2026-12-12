@@ -57,10 +57,12 @@ public:
     // ---- snapshot of the costmap around the path (+ margin), distance transform and Voronoi field ----
     GridView g;
     {
-      auto cm = costmap_sub_->getCostmap();
+      auto cm = costmap_sub_ ? costmap_sub_->getCostmap() : nullptr;
+      if (!cm) {return true;}   // no costmap yet: leave the path as planned
       std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*(cm->getMutex()));
       const double res = cm->getResolution();
       const int W = static_cast<int>(cm->getSizeInCellsX()), H = static_cast<int>(cm->getSizeInCellsY());
+      if (W <= 0 || H <= 0 || !(res > 0.0)) {return true;}
       double xmin = 1e18, ymin = 1e18, xmax = -1e18, ymax = -1e18;
       for (const Vec2 & v : in) {xmin = std::min(xmin, v.x); ymin = std::min(ymin, v.y); xmax = std::max(xmax, v.x); ymax = std::max(ymax, v.y);}
       const double m = margin_;
@@ -82,7 +84,13 @@ public:
     SmoothParams p = p_;
     const double prep = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     p.emra.max_time_s = std::max(0.02, std::min(p_.emra.max_time_s, 0.8 * max_time.seconds() - prep));
-    const SmoothResult r = smoothPath(g, in, p, []() {return false;});
+    SmoothResult r;
+    try {
+      r = smoothPath(g, in, p, []() {return false;});
+    } catch (const std::exception & e) {   // bad sizes in the optimiser: keep the planner's path
+      RCLCPP_WARN(logger_, "EMRA smoother skipped: %s", e.what());
+      return true;
+    }
 
     if (r.changed) {
       nav_msgs::msg::Path outp;

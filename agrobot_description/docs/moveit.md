@@ -31,7 +31,7 @@ Standalone: `ros2 launch agrobot_description moveit.launch.py [use_sim_time:=tru
   arm cannot meet arbitrary 6-D poses, so dragging the camera marker moves the camera *to* the
   point and the orientation follows from the joints. Raise `rotation_scale` to weigh orientation;
   use the named poses / joint goals for exact camera angles.
-* **Limits:** `config/joint_limits.yaml` caps every joint at 1.5 rad/s / 3 rad/s², matching the
+* **Limits:** `config/joint_limits.yaml` caps every joint at 1.5 rad/s / 6 rad/s² (quick moves: the servos stutter on gentle ramps), matching the
   servo slew limit in `agrobot_arm_params.xacro`. Default scaling is 0.5.
 * **Execution tolerances** in `moveit_controllers.yaml` are generous because the MG995 servos are
   open loop and the reported joint state is an estimate.
@@ -39,9 +39,10 @@ Standalone: `ros2 launch agrobot_description moveit.launch.py [use_sim_time:=tru
 
 ## Notes
 
-* The two startup messages "Link imu_link/lidar_link has visual geometry but no collision
-  geometry" and "No 3D sensor plugin(s) defined for octomap updates" are expected: sensors are not
-  collision objects and the camera is RGB only (no octomap).
+* `imu_link` and `lidar_link` have small collision shapes (silences MoveIt's "no collision geometry" warning); the SRDF
+  disables their collisions against every other link. `octomap_resolution` is set in `moveit.launch.py`.
+* "No 3D sensor plugin(s) defined for octomap updates" is expected: the camera is RGB only (no octomap) and
+  `moveit_ros_perception` is not installed.
 * Re-opening the MoveIt Setup Assistant (`ros2 launch agrobot_description setup_assistant.launch.py`)
   is safe. Do **not** run its "ROS 2 Controllers", "ros2_control URDF Modifications" or generate the
   demo launch again: the controllers live in `agrobot_bringup/config/controllers.yaml` and the

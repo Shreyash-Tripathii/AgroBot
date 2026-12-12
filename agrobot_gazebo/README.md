@@ -9,7 +9,7 @@ Runs on: the PC.
 ## Quick start
 
 ```bash
-sudo apt install ros-jazzy-gz-ros2-control ros-jazzy-joint-state-publisher-gui   # once
+sudo apt install ros-jazzy-gz-ros2-control   # once
 cd ~/ros2_ws && colcon build && source install/setup.bash
 
 ros2 launch agrobot_gazebo sim.launch.py                         # crop field + Gazebo window
